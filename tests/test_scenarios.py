@@ -17,7 +17,7 @@ def test_feasible_scenarios_respect_budget_and_margin():
 def test_unknown_liquidity_and_competitiveness_are_never_ranked():
     result = generate_scenarios("100", "0", "0", "200", ".1", None)
     assert not result["ranked"]
-    assert all(not s["feasible"] and s["rankingScore"] is None for s in result["scenarios"])
+    assert all(not s["financialFeasible"] and s["rankingScore"] is None for s in result["scenarios"])
 
 
 def test_low_budget_has_no_scenarios():

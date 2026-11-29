@@ -65,7 +65,8 @@ def render_internal_scenario_xlsx(scenario: dict) -> bytes:
     for label, key in [("Costo", "costCop"), ("Contingencia", "contingencyCop"),
                        ("Precio", "priceCop"), ("Utilidad", "profitCop"), ("Margen", "margin")]:
         sheet.append([label, str(scenario[key])])
-    sheet.append(["Factible", "Sí" if scenario["feasible"] else "No"])
+    sheet.append(["Factible financiero", "Sí" if scenario["financialFeasible"] else "No"])
+    sheet.append(["Habilitación", "Por verificar"])
     for reason in scenario.get("reasons", []):
         sheet.append(["Observación", reason])
     sheet.append(["Predicción", scenario.get("predictionReason", "No disponible")])

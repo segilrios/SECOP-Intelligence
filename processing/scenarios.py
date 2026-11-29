@@ -48,18 +48,18 @@ def generate_scenarios(direct, indirect, contingency_rate, budget, min_margin, c
         scenario = evaluate_scenario(direct, indirect, rate, price, margin, cash)
         scenario["rankingScore"] = None
         records.append(scenario)
-    can_rank = price_competitiveness and risk_value is not None and any(row["feasible"] for row in records)
+    can_rank = price_competitiveness and risk_value is not None and any(row["financialFeasible"] for row in records)
     if can_rank:
-        feasible = [row for row in records if row["feasible"]]
+        feasible = [row for row in records if row["financialFeasible"]]
         low = min(_decimal(row["priceCop"]) for row in feasible)
         high = max(_decimal(row["priceCop"]) for row in feasible)
         for row in feasible:
             position = Decimal("0.5") if high == low else (_decimal(row["priceCop"]) - low) / (high - low)
             utility, competition, safety = WEIGHTS[strategy]
             row["rankingScore"] = str(utility * position + competition * (1 - position) + safety * (1 - risk_value))
-        records.sort(key=lambda row: (not row["feasible"], -_decimal(row["rankingScore"]) if row["rankingScore"] is not None else Decimal(0), _decimal(row["priceCop"])))
+        records.sort(key=lambda row: (not row["financialFeasible"], -_decimal(row["rankingScore"]) if row["rankingScore"] is not None else Decimal(0), _decimal(row["priceCop"])))
     return {"strategy": strategy, "scenarios": records, "ranked": can_rank,
             "reason": None if can_rank else "Falta un criterio de competitividad por precio, riesgo o liquidez comprobada",
             "assumptions": ["Comparación discreta de precios, no optimización global",
                             "Caja comparada con el desembolso total supuesto",
-                            "No se han evaluado plazos ni requisitos de habilitación"]}
+                            "La factibilidad calculada es financiera; plazos y habilitación están por verificar"]}

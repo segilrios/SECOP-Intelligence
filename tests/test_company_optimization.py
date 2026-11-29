@@ -33,12 +33,14 @@ def test_profit_and_liquidity():
     assert Decimal(result["costCop"]) == Decimal("1155000")
     assert Decimal(result["profitCop"]) == Decimal("245000")
     assert Decimal(result["margin"]) == Decimal(".175")
-    assert result["feasible"] is False
+    assert result["financialFeasible"] is False
     assert result["probability"] is None
+    assert result["feasible"] is None
+    assert result["eligibility"] == "por_verificar"
 
 
 def test_unknown_liquidity_is_not_feasible():
-    assert not evaluate_scenario("100", "0", "0", "200", ".1")["feasible"]
+    assert not evaluate_scenario("100", "0", "0", "200", ".1")["financialFeasible"]
 
 
 def test_company_rejects_events_before_opening_balance(tmp_path):
