@@ -40,7 +40,7 @@ def clear_draft():
     st.session_state.pop("draft", None)
 
 
-chat_tab, radar_tab, company_tab, scenario_tab, documents_tab = st.tabs(["Chat", "Radar", "Empresa", "Escenario", "Documentos"])
+chat_tab, alert_tab, radar_tab, company_tab, scenario_tab, documents_tab = st.tabs(["Chat", "Alertas", "Radar", "Empresa", "Escenario", "Documentos"])
 with chat_tab:
     for message in st.session_state.messages:
         with st.chat_message(message["role"]):
@@ -63,6 +63,19 @@ with chat_tab:
                 if result.get("evidence"):
                     with st.expander("Evidencia"):
                         st.json(result["evidence"])
+with alert_tab:
+    st.write("Alertas generadas para revisión")
+    if st.button("Consultar alertas"):
+        with st.spinner("Consultando…"):
+            data = call("GET", "/alertas")
+        if data:
+            if not data.get("items"):
+                st.info("No hay alertas registradas.")
+            for alert in data.get("items", []):
+                with st.expander(f"{alert.get('processId') or 'Proceso'} · {alert.get('createdAt') or ''}"):
+                    state = {"unread": "Sin leer", "read": "Leída"}.get(alert.get("status"), "Desconocido")
+                    st.write("Estado:", state)
+                    st.json(alert.get("payload", {}))
 with radar_tab:
     st.write("Últimos procesos publicados en SECOP II")
     if st.button("Consultar SECOP"):

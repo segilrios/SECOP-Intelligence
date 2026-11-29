@@ -291,3 +291,17 @@ def test_automatic_pipeline_uses_the_same_verified_batch(monkeypatch, tmp_path):
     assert radar.status_code == 200
     assert radar.json()["inserted"] == 1
     assert seen[0]["draft"]["evidence"]["raw"] == raw
+
+
+def test_alerts_use_separate_read_connection(monkeypatch):
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "internal")
+    monkeypatch.setenv("READ_DATABASE_URL", "read-only-fixture")
+    seen = []
+    def fake_list(url, limit):
+        seen.append((url, limit))
+        return [{"processId": "A", "status": "unread"}]
+    monkeypatch.setattr("processing.alert_reader.list_alerts", fake_list)
+    response = client.get("/v1/alertas", headers={"X-Internal-Token": "internal"})
+    assert response.status_code == 200
+    assert seen == [("read-only-fixture", 50)]
+    assert response.json()["items"][0]["processId"] == "A"

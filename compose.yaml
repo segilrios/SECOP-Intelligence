@@ -7,6 +7,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Configure POSTGRES_PASSWORD in .env}
       N8N_DB_PASSWORD: ${N8N_DB_PASSWORD:?Configure N8N_DB_PASSWORD in .env}
       INGEST_DB_PASSWORD: ${INGEST_DB_PASSWORD:?Configure INGEST_DB_PASSWORD in .env}
+      READ_DB_PASSWORD: ${READ_DB_PASSWORD:?Configure READ_DB_PASSWORD in .env}
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./database/001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
@@ -15,6 +16,7 @@ services:
       - ./database/004_company_mapping_version.sql:/docker-entrypoint-initdb.d/004_company_mapping_version.sql:ro
       - ./database/005_secop_ingest_permissions.sql:/docker-entrypoint-initdb.d/005_secop_ingest_permissions.sql:ro
       - ./database/006_alert_permissions.sql:/docker-entrypoint-initdb.d/006_alert_permissions.sql:ro
+      - ./database/007_read_role.sh:/docker-entrypoint-initdb.d/007_read_role.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -31,6 +33,7 @@ services:
       COMPANY_FILE: ${COMPANY_FILE:-empresa.csv}
       AFFINITY_THRESHOLD: ${AFFINITY_THRESHOLD:-70}
       INGEST_DATABASE_URL: ${INGEST_DATABASE_URL:-}
+      READ_DATABASE_URL: ${READ_DATABASE_URL:-}
       INGEST_WORKER_TOKEN: ${INGEST_WORKER_TOKEN:-}
     volumes:
       - ./data/empresa:/data/empresa:ro

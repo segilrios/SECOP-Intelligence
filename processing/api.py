@@ -321,3 +321,18 @@ def ingest_secop(payload: IngestManifest, x_worker_token: str | None = Header(de
         raise HTTPException(status_code=422, detail=str(exc)) from None
     except Exception:
         raise HTTPException(status_code=503, detail="No fue posible importar el lote SECOP") from None
+
+
+@app.get("/v1/alertas")
+def alerts(limit: int = 50, x_internal_token: str | None = Header(default=None)):
+    authorize(x_internal_token)
+    database_url = os.environ.get("READ_DATABASE_URL", "")
+    if not database_url:
+        raise HTTPException(status_code=503, detail="La lectura de alertas aún no está configurada")
+    from processing.alert_reader import list_alerts
+    try:
+        return {"items": list_alerts(database_url, limit)}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except Exception:
+        raise HTTPException(status_code=503, detail="No fue posible consultar las alertas") from None
