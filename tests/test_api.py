@@ -152,3 +152,20 @@ def test_unapproved_mapping_is_not_quarantined(monkeypatch, tmp_path):
     response = client.post("/v1/empresa/sincronizar", headers={"X-Internal-Token": "test-token"})
     assert response.status_code == 422
     assert not list(rejected.iterdir())
+
+
+def test_draft_uses_backend_source_and_rejects_unknown_ids(monkeypatch, tmp_path):
+    fixture = Path(__file__).parent / "fixtures" / "empresa_fixture.csv"
+    (tmp_path / "empresa_dummy.csv").write_bytes(fixture.read_bytes())
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "test-token")
+    monkeypatch.setenv("COMPANY_DIR", str(tmp_path))
+    monkeypatch.setenv("COMPANY_FILE", "empresa_dummy.csv")
+    monkeypatch.setattr("processing.api.latest_processes", lambda limit: {
+        "items": [{"processId": "a", "title": "Fuente", "raw": {"id_del_proceso": "a"}}],
+        "source": "fixture", "retrievedAt": "2026-01-01", "filters": {"limit": limit}})
+    headers = {"X-Internal-Token": "test-token"}
+    response = client.post("/v1/borrador", headers=headers, json={"processId": "a"})
+    assert response.status_code == 200
+    assert response.json()["evidence"]["raw"]["id_del_proceso"] == "a"
+    assert response.json()["status"] == "partial"
+    assert client.post("/v1/borrador", headers=headers, json={"processId": "missing"}).status_code == 404

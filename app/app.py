@@ -5,7 +5,8 @@ from uuid import uuid4
 import requests
 import streamlit as st
 
-from processing.documents import DocumentError, extract_pdf, render_extraction_report, render_internal_scenario_xlsx
+from processing.documents import (DocumentError, extract_pdf, render_extraction_report,
+                                  render_internal_scenario_xlsx, render_partial_draft_pdf)
 
 
 BASE_URL = os.environ.get("N8N_BASE_URL", "http://n8n:5678/webhook/v1").rstrip("/")
@@ -32,6 +33,11 @@ st.caption("Exploración de oportunidades y preparación comercial")
 if "session_id" not in st.session_state:
     st.session_state.session_id = str(uuid4())
     st.session_state.messages = []
+
+
+def clear_draft():
+    st.session_state.pop("draft", None)
+
 
 chat_tab, radar_tab, company_tab, scenario_tab, documents_tab = st.tabs(["Chat", "Radar", "Empresa", "Escenario", "Documentos"])
 with chat_tab:
@@ -62,6 +68,8 @@ with radar_tab:
         with st.spinner("Consultando fuente oficial…"):
             data = call("GET", "/oportunidades")
         if data:
+            st.session_state.radar_items = data.get("items", [])
+            clear_draft()
             st.warning(data.get("warning", ""))
             st.caption(f"Consulta: {data.get('retrievedAt', '')} · {data.get('source', '')}")
             for item in data.get("items", []):
@@ -74,6 +82,21 @@ with radar_tab:
                     st.json(item.get("raw", {}))
             if not data.get("items"):
                 st.info("La consulta no devolvió resultados.")
+    opportunities = st.session_state.get("radar_items", [])
+    choices = {f"{item.get('processId')} · {item.get('title') or 'Sin título'}": item.get("processId")
+               for item in opportunities if item.get("processId")}
+    if choices:
+        selection = st.selectbox("Selecciona un proceso de la última consulta", list(choices), on_change=clear_draft)
+        if st.button("Preparar borrador parcial"):
+            result = call("POST", "/borrador", json={"processId": choices[selection]})
+            if result:
+                st.session_state.draft = result
+    if st.session_state.get("draft"):
+        with st.expander("Borrador parcial", expanded=True):
+            st.warning("Requiere verificación y revisión. Este borrador se conserva durante la sesión.")
+            st.json(st.session_state.draft)
+            st.download_button("Descargar borrador parcial PDF", render_partial_draft_pdf(st.session_state.draft),
+                               file_name="borrador_parcial_interno.pdf", mime="application/pdf")
     if st.button("Comparar con inventario"):
         with st.spinner("Consultando SECOP y calculando afinidad…"):
             data = call("GET", "/afinidad")

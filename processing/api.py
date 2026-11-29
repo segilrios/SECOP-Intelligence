@@ -221,3 +221,22 @@ def affinity(x_internal_token: str | None = Header(default=None)):
                    "filters": recent["filters"], "companySha256": snapshot["sha256"],
                    "synthetic": snapshot["synthetic"]})
     return result
+
+
+class DraftRequest(BaseModel):
+    processId: str = Field(min_length=1, max_length=128)
+
+
+@app.post("/v1/borrador")
+def draft(payload: DraftRequest, x_internal_token: str | None = Header(default=None)):
+    authorize(x_internal_token)
+    from processing.drafts import partial_draft
+    snapshot = company(x_internal_token)
+    try:
+        recent = latest_processes(20)
+    except SecopError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+    opportunity = next((item for item in recent["items"] if item.get("processId") == payload.processId), None)
+    if opportunity is None:
+        raise HTTPException(status_code=404, detail="El proceso no aparece en la muestra reciente; actualice el radar")
+    return partial_draft(opportunity, snapshot, recent)

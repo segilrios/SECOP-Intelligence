@@ -77,3 +77,30 @@ def render_internal_scenario_xlsx(scenario: dict) -> bytes:
     output = BytesIO()
     workbook.save(output)
     return output.getvalue()
+
+
+def render_partial_draft_pdf(draft: dict) -> bytes:
+    output = BytesIO()
+    styles = getSampleStyleSheet()
+    def safe(value):
+        return escape(str(value if value is not None else "No informado"))
+
+    story = [Paragraph("SECOP Intelligence · borrador parcial interno", styles["Title"]),
+             Paragraph("Requiere revisión humana. La habilitación y la viabilidad están por verificar.", styles["Normal"]),
+             Spacer(1, 12)]
+    for label, key in [("Proceso", "processId"), ("Título", "title"), ("Entidad", "entity"),
+                       ("Presupuesto COP", "budgetCop"), ("Estado en la fuente", "sourceStatus")]:
+        story.append(Paragraph(f"<b>{label}:</b> {safe(draft.get(key))}", styles["BodyText"]))
+    story.append(Spacer(1, 12))
+    story.append(Paragraph("Información pendiente", styles["Heading2"]))
+    for item in draft.get("missingFields", []):
+        story.append(Paragraph("• " + safe(item), styles["BodyText"]))
+    evidence = draft.get("evidence", {})
+    story.append(Spacer(1, 12))
+    story.append(Paragraph("Fuente y trazabilidad", styles["Heading2"]))
+    for label, key in [("Fuente", "source"), ("Consultado", "retrievedAt"), ("SHA-256 de registro", "rawSha256")]:
+        story.append(Paragraph(f"<b>{label}:</b> {safe(evidence.get(key))}", styles["BodyText"]))
+    if draft.get("syntheticCompany"):
+        story.append(Paragraph("La información empresarial utilizada es ficticia.", styles["BodyText"]))
+    SimpleDocTemplate(output, pagesize=A4).build(story)
+    return output.getvalue()
