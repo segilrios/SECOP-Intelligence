@@ -19,3 +19,32 @@ def test_company_ui_through_n8n_client(monkeypatch):
     assert calls == [("GET", "http://n8n:5678/webhook/v1/empresa")]
     assert any("ficticios" in warning.value for warning in app.warning)
     assert not app.exception
+
+
+def test_radar_to_partial_draft_flow_uses_backend(monkeypatch):
+    from processing.drafts import partial_draft
+
+    calls = []
+    raw = {"id_del_proceso": "demo-1", "precio_base": "100"}
+    opportunity = {"processId": "demo-1", "title": "Proceso sintético", "raw": raw}
+    source = {"items": [opportunity], "source": "fixture", "retrievedAt": "2026-01-01",
+              "filters": {"limit": 1}, "warning": "Verificar vigencia"}
+    draft = partial_draft(opportunity, {"sha256": "hash", "inventory": [], "synthetic": True}, source)
+    class Response:
+        def __init__(self, payload):
+            self.payload = payload
+        def raise_for_status(self):
+            pass
+        def json(self):
+            return self.payload
+    def fake_request(method, url, **kwargs):
+        calls.append((method, url, kwargs.get("json")))
+        return Response(draft if url.endswith("/borrador") else source)
+    monkeypatch.setattr("requests.request", fake_request)
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py")).run()
+    next(button for button in app.button if button.label == "Consultar SECOP").click().run()
+    next(button for button in app.button if button.label == "Preparar borrador parcial").click().run()
+    assert calls[-1][0:2] == ("POST", "http://n8n:5678/webhook/v1/borrador")
+    assert calls[-1][2] == {"processId": "demo-1"}
+    assert app.session_state["draft"]["status"] == "partial"
+    assert not app.exception
