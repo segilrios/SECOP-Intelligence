@@ -30,4 +30,6 @@ def evaluate_scenario(direct, indirect, contingency_rate, price, min_margin, cas
     return {"costCop": str(cost), "contingencyCop": str(contingency), "priceCop": str(price),
             "profitCop": str(profit), "margin": str(margin), "financialFeasible": not reasons, "feasible": None,
             "eligibility": "por_verificar", "reasons": reasons, "probability": None,
+            "assumptions": ["El costo total se compara con el saldo disponible como desembolso inmediato",
+                            "No se evalúan impuestos, plazos, requisitos ni financiación"],
             "predictionReason": "No existe un modelo validado con etiquetas suficientes"}

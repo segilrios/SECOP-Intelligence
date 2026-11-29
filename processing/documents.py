@@ -69,6 +69,8 @@ def render_internal_scenario_xlsx(scenario: dict) -> bytes:
     sheet.append(["Habilitación", "Por verificar"])
     for reason in scenario.get("reasons", []):
         sheet.append(["Observación", reason])
+    for assumption in scenario.get("assumptions", []):
+        sheet.append(["Supuesto", assumption])
     sheet.append(["Predicción", scenario.get("predictionReason", "No disponible")])
     sheet.column_dimensions["A"].width = 22
     sheet.column_dimensions["B"].width = 75
