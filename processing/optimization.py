@@ -11,6 +11,9 @@ def evaluate_scenario(direct, indirect, contingency_rate, price, min_margin, cas
         raise ValueError("Los importes deben ser decimales válidos") from None
     if any(not value.is_finite() for value in values) or (cash is not None and not cash.is_finite()):
         raise ValueError("Los importes deben ser finitos")
+    monetary = [direct, indirect, price] + ([cash] if cash is not None else [])
+    if any(amount >= Decimal("1e18") for amount in monetary):
+        raise ValueError("Los importes deben ser inferiores a 10^18 COP")
     if direct < 0 or indirect < 0 or not 0 <= contingency_rate <= 1 or price <= 0 or not 0 <= min_margin < 1 or (cash is not None and cash < 0):
         raise ValueError("Los importes o tasas están fuera de rango")
     contingency = (direct + indirect) * contingency_rate

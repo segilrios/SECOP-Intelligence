@@ -49,3 +49,8 @@ def test_company_rejects_events_before_opening_balance(tmp_path):
     source.write_text(content, encoding="utf-8")
     with pytest.raises(CompanyError, match="anteriores"):
         read_company(source)
+
+
+def test_scenario_rejects_out_of_range_amounts():
+    with pytest.raises(ValueError, match=r"10\^18"):
+        evaluate_scenario("1e999999999", "0", "0", "100", ".1", "100")

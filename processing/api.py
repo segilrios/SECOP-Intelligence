@@ -59,12 +59,12 @@ def company(x_internal_token: str | None = Header(default=None)):
 
 
 class Scenario(BaseModel):
-    direct: str
-    indirect: str
-    contingencyRate: str
-    price: str
-    minMargin: str
-    cash: str | None = None
+    direct: str = Field(max_length=128)
+    indirect: str = Field(max_length=128)
+    contingencyRate: str = Field(max_length=128)
+    price: str = Field(max_length=128)
+    minMargin: str = Field(max_length=128)
+    cash: str | None = Field(default=None, max_length=128)
 
 
 @app.post("/v1/escenario")
@@ -150,15 +150,15 @@ def cash(x_internal_token: str | None = Header(default=None)):
 
 
 class Scenarios(BaseModel):
-    direct: str
-    indirect: str
-    contingencyRate: str
-    budget: str
-    minMargin: str
-    cash: str | None = None
+    direct: str = Field(max_length=128)
+    indirect: str = Field(max_length=128)
+    contingencyRate: str = Field(max_length=128)
+    budget: str = Field(max_length=128)
+    minMargin: str = Field(max_length=128)
+    cash: str | None = Field(default=None, max_length=128)
     strategy: str = "equilibrado"
     count: int = 20
-    risk: str | None = None
+    risk: str | None = Field(default=None, max_length=128)
     priceCompetitiveness: bool = False
 
 
