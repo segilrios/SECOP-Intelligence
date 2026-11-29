@@ -4,11 +4,6 @@
   "encoding": "utf-8-sig",
   "row_type_column": "tipo",
   "inventory_type": "inventario",
-  "cash_types": [
-    "real",
-    "proyectado",
-    "saldo_inicial"
-  ],
   "inventory_mapping": {
     "sku": "id",
     "description": "descripcion",
@@ -21,8 +16,7 @@
     "event_id": "id",
     "description": "descripcion",
     "event_date": "fecha",
-    "amount_signed_cop": "monto_cop",
-    "kind": "tipo"
+    "amount_signed_cop": "monto_cop"
   },
   "currency": "COP",
   "cash_type_mapping": {
