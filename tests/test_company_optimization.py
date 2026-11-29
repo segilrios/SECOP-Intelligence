@@ -99,3 +99,10 @@ def test_company_rejects_unterminated_quote(tmp_path):
     source.write_text(text + 'real,ID,"sin cierre', encoding="utf-8")
     with pytest.raises(CompanyError, match="comillas"):
         read_company(source)
+
+
+def test_company_does_not_follow_symlink(tmp_path):
+    link = tmp_path / "company.csv"
+    link.symlink_to(FIXTURE.resolve())
+    with pytest.raises(CompanyError):
+        read_company(link)

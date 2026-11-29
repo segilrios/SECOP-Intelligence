@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from processing.company import CompanyError, MappingError, read_company
+from processing.company import CompanyError, MappingError, SourceChangedError, read_company
 from processing.optimization import evaluate_scenario
 from processing.secop import SecopError, latest_processes
 
@@ -64,6 +64,8 @@ def company(x_internal_token: str | None = Header(default=None)):
         snapshot = read_company(root / filename, mapping)
     except MappingError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from None
+    except SourceChangedError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
     except CompanyError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     snapshot["synthetic"] = filename == "empresa_dummy.csv"
@@ -119,6 +121,8 @@ def synchronize_company(x_internal_token: str | None = Header(default=None)):
     if filename not in {"empresa.csv", "empresa_dummy.csv"}:
         raise HTTPException(status_code=400, detail="Nombre de CSV no permitido")
     path = root / filename
+    if path.is_symlink():
+        raise HTTPException(status_code=422, detail="El CSV no puede ser un enlace simbólico")
     try:
         before = path.stat()
         if time.time() - before.st_mtime < 30:

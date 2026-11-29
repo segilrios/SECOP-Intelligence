@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 from uuid import uuid4
 
+from processing.company import read_source_bytes
+
 
 def _store(path: Path, content: bytes):
     if path.is_symlink():
@@ -34,11 +36,7 @@ def _store(path: Path, content: bytes):
 def quarantine_company(source: Path, directory: Path, reason: str) -> dict:
     if source.is_symlink() or not source.is_file() or directory.is_symlink() or not directory.is_dir():
         raise ValueError("Origen o carpeta de cuarentena inválidos")
-    before = source.stat()
-    data = source.read_bytes()
-    after = source.stat()
-    if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
-        raise ValueError("El archivo cambió durante la copia")
+    data = read_source_bytes(source)
     digest = sha256(data).hexdigest()
     name = f"empresa-{digest}.csv"
     _store(directory / name, data)

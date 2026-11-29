@@ -3,6 +3,8 @@ import csv
 import hashlib
 import io
 import json
+import os
+import stat
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -14,6 +16,28 @@ class CompanyError(ValueError):
 
 class MappingError(CompanyError):
     pass
+
+
+class SourceChangedError(CompanyError):
+    pass
+
+
+def read_source_bytes(path: Path) -> bytes:
+    if path.parent.is_symlink():
+        raise CompanyError("La carpeta empresarial no puede ser un enlace simbólico")
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(descriptor, "rb") as handle:
+            before = os.fstat(handle.fileno())
+            if not stat.S_ISREG(before.st_mode):
+                raise CompanyError("El CSV empresarial debe ser un archivo regular")
+            data = handle.read()
+            after = os.fstat(handle.fileno())
+    except OSError:
+        raise CompanyError("No se encuentra un CSV empresarial válido") from None
+    if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+        raise SourceChangedError("El CSV cambió durante la lectura")
+    return data
 
 
 def _rows(reader):
@@ -93,9 +117,7 @@ def _normalize_mapping(text, mapping):
 
 def read_company(path: Path, mapping: dict | None = None) -> dict:
     """Read a fixed schema or an explicitly supplied mapping, preserving source bytes."""
-    if path.is_symlink() or not path.is_file():
-        raise CompanyError("No se encuentra un CSV empresarial válido")
-    original = path.read_bytes()
+    original = read_source_bytes(path)
     try:
         text = original.decode("utf-8-sig")
     except UnicodeDecodeError:
