@@ -6,14 +6,30 @@ import time
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, Header, HTTPException
-from pydantic import BaseModel, Field
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, field_validator
 
 from processing.company import CompanyError, MappingError, SourceChangedError, read_company
 from processing.optimization import evaluate_scenario
 from processing.secop import SecopError, latest_processes, present_processes
 
 app = FastAPI(title="SECOP processing", docs_url=None, redoc_url=None)
+
+
+@app.exception_handler(RequestValidationError)
+def validation_error(request: Request, exc: RequestValidationError):
+    return JSONResponse(status_code=422, content={"error": {"code": "entrada_invalida",
+        "message": "La solicitud contiene datos inválidos o incompletos.", "retryable": False,
+        "requestId": str(uuid4())}})
+
+
+@app.exception_handler(HTTPException)
+def http_error(request: Request, exc: HTTPException):
+    return JSONResponse(status_code=exc.status_code, content={"error": {"code": f"http_{exc.status_code}",
+        "message": str(exc.detail), "retryable": exc.status_code in {429, 502, 503, 504},
+        "requestId": str(uuid4())}})
 
 
 def authorize(token: str | None):
@@ -26,6 +42,13 @@ class ChatRequest(BaseModel):
     sessionId: UUID
     chatInput: str = Field(min_length=1, max_length=10000)
     requestId: UUID | None = None
+
+    @field_validator("chatInput")
+    @classmethod
+    def nonempty_message(cls, value):
+        if not value.strip():
+            raise ValueError("El mensaje no puede estar vacío")
+        return value
 
 
 @app.get("/health")

@@ -48,3 +48,17 @@ def test_radar_to_partial_draft_flow_uses_backend(monkeypatch):
     assert calls[-1][2] == {"processId": "demo-1"}
     assert app.session_state["draft"]["status"] == "partial"
     assert not app.exception
+
+
+def test_ui_displays_spanish_service_error(monkeypatch):
+    import requests
+    class Response:
+        def raise_for_status(self):
+            raise requests.HTTPError(response=self)
+        def json(self):
+            return {"error": {"message": "El CSV no está disponible"}}
+    monkeypatch.setattr("requests.request", lambda *args, **kwargs: Response())
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py")).run()
+    next(button for button in app.button if button.label == "Consultar empresa").click().run()
+    assert any(error.value == "El CSV no está disponible" for error in app.error)
+    assert not app.exception

@@ -305,3 +305,13 @@ def test_alerts_use_separate_read_connection(monkeypatch):
     assert response.status_code == 200
     assert seen == [("read-only-fixture", 50)]
     assert response.json()["items"][0]["processId"] == "A"
+
+
+def test_chat_validation_and_errors_are_in_spanish(monkeypatch):
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "test-token")
+    response = client.post("/v1/chat", headers={"X-Internal-Token": "test-token"},
+                           json={"sessionId": str(uuid4()), "chatInput": "   "})
+    assert response.status_code == 422
+    assert response.json()["error"]["message"] == "La solicitud contiene datos inválidos o incompletos."
+    assert response.json()["error"]["retryable"] is False
+    assert client.get("/v1/empresa").json()["error"]["message"] == "Acceso interno no autorizado"

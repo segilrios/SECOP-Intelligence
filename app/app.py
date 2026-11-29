@@ -23,6 +23,15 @@ def call(method, path, **kwargs):
         return response.json()
     except requests.Timeout:
         st.error("La solicitud tardó demasiado. Inténtalo nuevamente.")
+    except requests.HTTPError as exc:
+        message = "El servicio no pudo completar la solicitud."
+        try:
+            detail = exc.response.json().get("error", {})
+            if isinstance(detail, dict) and isinstance(detail.get("message"), str):
+                message = detail["message"]
+        except (ValueError, AttributeError):
+            pass
+        st.error(message)
     except (requests.RequestException, ValueError):
         st.error("No fue posible consultar el servicio. Verifica que los workflows estén activos.")
     return None
