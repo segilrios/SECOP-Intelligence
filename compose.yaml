@@ -66,6 +66,7 @@ services:
       dockerfile: app/Dockerfile
     environment:
       N8N_BASE_URL: http://n8n:5678/webhook/v1
+      STREAMLIT_BROWSER_GATHER_USAGE_STATS: 'false'
       INTERNAL_WEBHOOK_TOKEN: ${INTERNAL_WEBHOOK_TOKEN:?Configure INTERNAL_WEBHOOK_TOKEN in .env}
     depends_on:
       - n8n
