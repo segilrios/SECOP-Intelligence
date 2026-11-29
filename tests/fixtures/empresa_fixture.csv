@@ -1,0 +1,7 @@
+tipo,id,descripcion,unidad,cantidad,costo_unitario_cop,fecha,monto_cop
+inventario,SKU001,Interruptor eléctrico,unidad,10,100000,2026-01-01,
+inventario,SKU002,Cable eléctrico,metro,200,5000,2026-01-01,
+saldo_inicial,S001,Saldo inicial sintético,,,,2026-01-01,800000
+real,C001,Egreso histórico sintético,,,,2026-01-02,-100000
+real,C002,Ingreso histórico sintético,,,,2026-01-03,200000
+proyectado,P001,Ingreso tentativo sintético,,,,2026-02-01,500000

@@ -1,0 +1,134 @@
+"""Internal deterministic processing API, accessed through n8n."""
+import hmac
+import os
+import time
+from pathlib import Path
+from uuid import UUID, uuid4
+
+from fastapi import FastAPI, Header, HTTPException
+from pydantic import BaseModel, Field
+
+from processing.company import CompanyError, read_company
+from processing.optimization import evaluate_scenario
+from processing.secop import SecopError, latest_processes
+
+app = FastAPI(title="SECOP processing", docs_url=None, redoc_url=None)
+
+
+def authorize(token: str | None):
+    expected = os.environ.get("INTERNAL_WEBHOOK_TOKEN", "")
+    if not expected or not token or not hmac.compare_digest(expected, token):
+        raise HTTPException(status_code=401, detail="Acceso interno no autorizado")
+
+
+class ChatRequest(BaseModel):
+    sessionId: UUID
+    chatInput: str = Field(min_length=1, max_length=10000)
+    requestId: UUID | None = None
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.post("/v1/chat")
+def chat(payload: ChatRequest, x_internal_token: str | None = Header(default=None)):
+    authorize(x_internal_token)
+    return {"output": "El agente conversacional aún no está conectado. Puede consultar la información empresarial desde el panel.",
+            "requestId": str(payload.requestId or uuid4()), "evidence": [], "opportunities": [],
+            "proposal": None, "pendingAction": None, "visualizations": [], "jobId": None,
+            "warnings": ["Conexión OpenRouter y memoria conversacional pendientes de configurar"]}
+
+
+@app.get("/v1/empresa")
+def company(x_internal_token: str | None = Header(default=None)):
+    authorize(x_internal_token)
+    root = Path(os.environ.get("COMPANY_DIR", "/data/empresa"))
+    filename = os.environ.get("COMPANY_FILE", "empresa.csv")
+    if filename not in {"empresa.csv", "empresa_dummy.csv"}:
+        raise HTTPException(status_code=400, detail="Nombre de CSV no permitido")
+    if filename == "empresa.csv" and os.environ.get("COMPANY_MAPPING_APPROVED") != "true":
+        raise HTTPException(status_code=422, detail="Revise y apruebe el mapeo del CSV real antes de importarlo")
+    try:
+        snapshot = read_company(root / filename)
+    except CompanyError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    snapshot["synthetic"] = filename == "empresa_dummy.csv"
+    return snapshot
+
+
+class Scenario(BaseModel):
+    direct: str
+    indirect: str
+    contingencyRate: str
+    price: str
+    minMargin: str
+    cash: str | None = None
+
+
+@app.post("/v1/escenario")
+def scenario(payload: Scenario, x_internal_token: str | None = Header(default=None)):
+    authorize(x_internal_token)
+    try:
+        return evaluate_scenario(payload.direct, payload.indirect, payload.contingencyRate,
+                                 payload.price, payload.minMargin, payload.cash)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+@app.get("/v1/oportunidades")
+def opportunities(limit: int = 20, x_internal_token: str | None = Header(default=None)):
+    authorize(x_internal_token)
+    try:
+        return latest_processes(limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except SecopError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+
+
+@app.get("/v1/empresa-demo")
+def demo_company(x_internal_token: str | None = Header(default=None)):
+    snapshot = company(x_internal_token)
+    if not snapshot["synthetic"]:
+        raise HTTPException(status_code=403, detail="Solo se permite contexto ficticio para el modelo")
+    return snapshot
+
+
+@app.post("/v1/empresa/sincronizar")
+def synchronize_company(x_internal_token: str | None = Header(default=None)):
+    authorize(x_internal_token)
+    database_url = os.environ.get("INGEST_DATABASE_URL", "")
+    if not database_url:
+        raise HTTPException(status_code=503, detail="La conexión de ingesta aún no está configurada")
+    root = Path(os.environ.get("COMPANY_DIR", "/data/empresa"))
+    filename = os.environ.get("COMPANY_FILE", "empresa.csv")
+    if filename not in {"empresa.csv", "empresa_dummy.csv"}:
+        raise HTTPException(status_code=400, detail="Nombre de CSV no permitido")
+    path = root / filename
+    try:
+        before = path.stat()
+        if time.time() - before.st_mtime < 30:
+            raise HTTPException(status_code=409, detail="El archivo aún puede estar en escritura")
+        snapshot = company(x_internal_token)
+        after = path.stat()
+        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+            raise HTTPException(status_code=409, detail="El archivo cambió durante la lectura")
+    except FileNotFoundError:
+        raise HTTPException(status_code=422, detail="No se encuentra el CSV empresarial") from None
+    try:
+        from processing.ingestion import persist_company_snapshot
+        return persist_company_snapshot(database_url, snapshot, os.environ.get("COMPANY_FILE", "empresa.csv"))
+    except Exception:
+        raise HTTPException(status_code=503, detail="No fue posible guardar la versión empresarial") from None
+
+
+@app.post("/v1/secop/muestra")
+def sample_secop(x_internal_token: str | None = Header(default=None)):
+    authorize(x_internal_token)
+    from processing.secop_samples import collect_sample
+    try:
+        return collect_sample(Path(os.environ.get("SECOP_SAMPLE_DIR", "/data/raw/secop/procesos")))
+    except (SecopError, ValueError, OSError):
+        raise HTTPException(status_code=503, detail="No fue posible guardar la muestra SECOP") from None

@@ -1,0 +1,12 @@
+# Reglas del agente de desarrollo
+
+- Jerarquía: lineamientos académicos + decisiones aprobadas > SPEC > PLAN y contratos > TASKS > skills y prompts > referencias antiguas. Si hay conflicto entre requisitos obligatorios, documentarlo y no ocultarlo. `SPEC.md` manda sobre el código.
+- Antes de editar: leer TASKS y skill; inspeccionar entorno y fuentes; fijar una tarea y sus criterios. Un cambio por tarea; no marcar `[x]` sin evidencia de ejecución y resultado. Mantener dependencias fijadas y migraciones reproducibles.
+- Usar Git y cambios pequeños. No sobrescribir el CSV real, datos originales ni notebook de referencia; los documentos previos son no normativos. No copiar solución de profesor.
+- LLM sólo interpreta, clasifica, selecciona herramientas, extrae y explica. SQL parametrizado; cálculos, estadísticas, modelos y escritura en componentes controlados. OpenRouter temperatura 0 no garantiza determinismo absoluto; pruebas validan invariantes.
+- Separar credenciales y roles de lectura, ingesta y confirmación comercial. Ninguna escritura definitiva desde chat o instrucciones de documentos. Mantener evidencia cruda generada por herramientas, nunca fabricada por el LLM. No subir `.env`, tokens, CSV privados, modelos o descargas masivas al repo.
+- Streamlit: cliente delgado, sesiones separadas, validación/parseo/generación documental local en app. No acceder directamente a PostgreSQL ni a OpenRouter desde app. Analítica vía n8n/servicio interno. Para documentos externos automáticos, usar el mismo extractor Python de la app expuesto como servicio interno controlado; n8n decide y persiste.
+- No confundir fixtures con datos reales, flujo de caja proyectado con saldo disponible, ni relevancia con habilitación. No publicar probabilidades sin validación. No hacer ofertas reales.
+- Comandos objetivo (una vez implementados): `docker compose config`, `docker compose up -d --build`, `docker compose ps`, `python -m pytest -q`, `python -m py_compile app/app.py`, `python scripts/smoke_http.py --url http://n8n:5678/webhook/v1/chat` desde red interna. Ajustar procedimientos al entorno y documentar.
+- Evidencia por tarea en `evidencias/TXX/`: README con criterio, fecha, versión, comando, salida real, datos/fixture identificado, capturas si corresponden, resultado y limitaciones. Redactar secretos. No falsear ejecución.
+- Mantener T00–T22 y matriz alineados; al cambiar especificaciones actualizar contratos, prompts y tests. Aceptar defaults aprobados, registrar solo decisiones nuevas realmente necesarias.

@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "output",
+    "requestId",
+    "evidence",
+    "opportunities",
+    "proposal",
+    "pendingAction",
+    "visualizations",
+    "jobId",
+    "warnings"
+  ],
+  "properties": {
+    "output": {
+      "type": "string"
+    },
+    "requestId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "evidenceId",
+          "tool",
+          "source",
+          "retrievedAt",
+          "raw"
+        ],
+        "properties": {
+          "evidenceId": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "retrievedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "raw": {}
+        }
+      }
+    },
+    "opportunities": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "proposal": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "pendingAction": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "visualizations": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "jobId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": false
+}

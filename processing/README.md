@@ -1,0 +1,2 @@
+# Procesamiento determinista — pendiente
+Implementar módulos ingestion/normalization/statistics/prediction/optimization, pruebas unitarias y servicio estrecho interno invocado por n8n si necesario. Python, pandas/Polars, scikit-learn, Decimal; estadísticas SQL/Python. No ejecutar código libre. Extractor de documentos compartido con app, sin persistencia. Fijar dependencias, validar inputs/outputs y versionar métodos/modelos. Ver diseno/.

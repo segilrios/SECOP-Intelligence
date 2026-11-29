@@ -1,0 +1,41 @@
+import hashlib
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from processing.company import CompanyError, read_company
+from processing.optimization import evaluate_scenario
+
+
+FIXTURE = Path(__file__).parent / "fixtures" / "empresa_fixture.csv"
+
+
+def test_company_keeps_source_and_separates_projection():
+    before = hashlib.sha256(FIXTURE.read_bytes()).hexdigest()
+    result = read_company(FIXTURE)
+    assert result["sha256"] == before
+    assert result["cashBalanceCop"] == "900000"
+    assert len(result["inventory"]) == 2
+    assert len([event for event in result["cashEvents"] if event["kind"] == "proyectado"]) == 1
+    assert hashlib.sha256(FIXTURE.read_bytes()).hexdigest() == before
+
+
+def test_invalid_csv_is_rejected(tmp_path):
+    file = tmp_path / "bad.csv"
+    file.write_text("tipo,id\ninventario,1\n", encoding="utf-8")
+    with pytest.raises(CompanyError):
+        read_company(file)
+
+
+def test_profit_and_liquidity():
+    result = evaluate_scenario("1000000", "100000", ".05", "1400000", ".1", "800000")
+    assert Decimal(result["costCop"]) == Decimal("1155000")
+    assert Decimal(result["profitCop"]) == Decimal("245000")
+    assert Decimal(result["margin"]) == Decimal(".175")
+    assert result["feasible"] is False
+    assert result["probability"] is None
+
+
+def test_unknown_liquidity_is_not_feasible():
+    assert not evaluate_scenario("100", "0", "0", "200", ".1")["feasible"]

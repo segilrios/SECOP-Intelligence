@@ -1,0 +1,1 @@
+Fixture sintético de prueba, no representa empresa real, no incorporar automáticamente en producción. Fechas fijas para reproducibilidad. El ejemplo de optimización de diseno/OPTIMIZACION.md es independiente de la serie completa de caja del fixture. Añadir CSV inválido, duplicado, PDF textual, adenda y muestras SECOP reales anonimizadas según sea necesario.

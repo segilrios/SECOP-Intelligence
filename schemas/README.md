@@ -1,0 +1,1 @@
+JSON Schema inicial para los contratos críticos. Completar schemas de herramientas, proposal, evidence y jobs al implementar T03/T17; este borrador no sustituye validación semántica, sesión, transacción ni pruebas. Usar formato UUID y date-time con format checker.

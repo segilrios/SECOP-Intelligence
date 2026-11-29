@@ -1,0 +1,11 @@
+# Evidencia TXX — [nombre]
+- Criterios AC:
+- Fecha y commit:
+- Entorno y versiones:
+- Fuente real / fixture:
+- Precondiciones:
+- Comando reproducible:
+- Salida real (adjuntar archivo/captura):
+- Resultado esperado / obtenido:
+- Estado: PENDIENTE / PASS / FAIL / BLOQUEADA
+- Limitaciones y seguimiento:

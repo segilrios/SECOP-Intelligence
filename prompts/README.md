@@ -1,0 +1,2 @@
+# Prompts runtime
+Principal en AI Agent n8n; los demás en subworkflows LLM con salida estructurada y validación. No representan agentes independientes. Incorporar descripciones de herramientas desde diseno/HERRAMIENTAS.md. Versionar el texto y registrar hash en evidencias. No usar PROMPT_INICIAL como system prompt runtime. Originales están en contexto/referencias. Mantener nombre de herramienta `preparar_registro` de forma consistente.

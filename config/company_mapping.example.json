@@ -1,0 +1,28 @@
+{
+  "status": "fixture_only_replace_after_inspecting_real_csv",
+  "delimiter": ",",
+  "encoding": "utf-8-sig",
+  "row_type_column": "tipo",
+  "inventory_type": "inventario",
+  "cash_types": [
+    "real",
+    "proyectado",
+    "saldo_inicial"
+  ],
+  "inventory_mapping": {
+    "sku": "id",
+    "description": "descripcion",
+    "unit": "unidad",
+    "qty_available": "cantidad",
+    "unit_cost_cop": "costo_unitario_cop",
+    "as_of": "fecha"
+  },
+  "cash_mapping": {
+    "event_id": "id",
+    "description": "descripcion",
+    "event_date": "fecha",
+    "amount_signed_cop": "monto_cop",
+    "kind": "tipo"
+  },
+  "currency": "COP"
+}

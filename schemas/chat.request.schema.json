@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "sessionId",
+    "chatInput"
+  ],
+  "properties": {
+    "sessionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "chatInput": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 10000
+    },
+    "requestId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "context": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string"
+        },
+        "strategy": {
+          "enum": [
+            "rentabilidad",
+            "competitividad",
+            "equilibrada"
+          ]
+        },
+        "documentId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

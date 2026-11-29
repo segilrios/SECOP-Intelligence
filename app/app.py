@@ -1,0 +1,130 @@
+"""SECOP Intelligence UI. Business services are accessed through n8n only."""
+import os
+from uuid import uuid4
+
+import requests
+import streamlit as st
+
+from processing.documents import DocumentError, extract_pdf, render_extraction_report, render_internal_scenario_xlsx
+
+
+BASE_URL = os.environ.get("N8N_BASE_URL", "http://n8n:5678/webhook/v1").rstrip("/")
+TOKEN = os.environ.get("INTERNAL_WEBHOOK_TOKEN", "")
+TIMEOUT = int(os.environ.get("CHAT_TIMEOUT_SECONDS", "120"))
+
+
+def call(method, path, **kwargs):
+    try:
+        response = requests.request(method, BASE_URL + path, headers={"X-Internal-Token": TOKEN},
+                                    timeout=TIMEOUT, **kwargs)
+        response.raise_for_status()
+        return response.json()
+    except requests.Timeout:
+        st.error("La solicitud tardó demasiado. Inténtalo nuevamente.")
+    except (requests.RequestException, ValueError):
+        st.error("No fue posible consultar el servicio. Verifica que los workflows estén activos.")
+    return None
+
+
+st.set_page_config(page_title="SECOP Intelligence", page_icon="📋", layout="wide")
+st.title("SECOP Intelligence")
+st.caption("Exploración de oportunidades y preparación comercial")
+if "session_id" not in st.session_state:
+    st.session_state.session_id = str(uuid4())
+    st.session_state.messages = []
+
+chat_tab, radar_tab, company_tab, scenario_tab, documents_tab = st.tabs(["Chat", "Radar", "Empresa", "Escenario", "Documentos"])
+with chat_tab:
+    for message in st.session_state.messages:
+        with st.chat_message(message["role"]):
+            st.write(message["content"])
+    prompt = st.chat_input("Escribe tu consulta")
+    if prompt:
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        with st.chat_message("user"):
+            st.write(prompt)
+        with st.chat_message("assistant"):
+            with st.spinner("Consultando…"):
+                result = call("POST", "/chat", json={"sessionId": st.session_state.session_id,
+                                                      "chatInput": prompt, "requestId": str(uuid4())})
+            if result:
+                output = result.get("output", "Respuesta incompleta")
+                st.write(output)
+                st.session_state.messages.append({"role": "assistant", "content": output})
+                if result.get("warnings"):
+                    st.warning(" · ".join(result["warnings"]))
+                if result.get("evidence"):
+                    with st.expander("Evidencia"):
+                        st.json(result["evidence"])
+with radar_tab:
+    st.write("Últimos procesos publicados en SECOP II")
+    if st.button("Consultar SECOP"):
+        with st.spinner("Consultando fuente oficial…"):
+            data = call("GET", "/oportunidades")
+        if data:
+            st.warning(data.get("warning", ""))
+            st.caption(f"Consulta: {data.get('retrievedAt', '')} · {data.get('source', '')}")
+            for item in data.get("items", []):
+                with st.expander(f"{item.get('title') or 'Proceso sin título'} · {item.get('processId') or 'ID no disponible'}"):
+                    st.write("Entidad:", item.get("entity") or "Desconocida")
+                    st.write("Presupuesto COP:", item.get("budgetCop") or "No informado")
+                    st.write("Estado en fuente:", item.get("sourceStatus") or "Desconocido")
+                    if item.get("sourceUrl"):
+                        st.write(item["sourceUrl"])
+                    st.json(item.get("raw", {}))
+            if not data.get("items"):
+                st.info("La consulta no devolvió resultados.")
+with company_tab:
+    st.write("Consulta del CSV empresarial configurado")
+    if st.button("Consultar empresa"):
+        with st.spinner("Consultando…"):
+            data = call("GET", "/empresa")
+        if data:
+            if data.get("synthetic"):
+                st.warning("Datos ficticios para pruebas")
+            st.caption(f"Versión SHA-256: {data.get('sha256', '')}")
+            st.subheader("Inventario")
+            st.dataframe(data.get("inventory", []), hide_index=True, use_container_width=True)
+            st.subheader("Caja")
+            st.write("Saldo real calculado:", data.get("cashBalanceCop") or "Desconocido")
+            st.dataframe(data.get("cashEvents", []), hide_index=True, use_container_width=True)
+            for limitation in data.get("limitations", []):
+                st.info(limitation)
+with scenario_tab:
+    st.write("Simulación simplificada de costos y liquidez")
+    with st.form("scenario"):
+        direct = st.number_input("Costos directos COP", min_value=0, value=1000000, step=10000)
+        indirect = st.number_input("Costos indirectos COP", min_value=0, value=100000, step=10000)
+        contingency = st.number_input("Contingencia", min_value=0.0, max_value=1.0, value=0.05, step=0.01)
+        price = st.number_input("Precio COP", min_value=1, value=1400000, step=10000)
+        margin = st.number_input("Margen mínimo", min_value=0.0, max_value=0.99, value=0.1, step=0.01)
+        cash_known = st.checkbox("Conozco la caja disponible")
+        cash = st.number_input("Caja disponible COP", min_value=0, value=800000, step=10000)
+        submitted = st.form_submit_button("Calcular")
+    if submitted:
+        result = call("POST", "/escenario", json={"direct": str(direct), "indirect": str(indirect),
+            "contingencyRate": str(contingency), "price": str(price), "minMargin": str(margin),
+            "cash": str(cash) if cash_known else None})
+        if result:
+            st.json(result)
+            st.download_button("Descargar escenario interno XLSX", render_internal_scenario_xlsx(result),
+                               file_name="escenario_interno.xlsx",
+                               mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+with documents_tab:
+    st.write("Extraer texto de un PDF para revisión")
+    uploaded = st.file_uploader("Documento PDF", type=["pdf"], help="Máximo 10 MB y 100 páginas")
+    if uploaded:
+        try:
+            extraction = extract_pdf(uploaded.getvalue())
+        except DocumentError as exc:
+            st.error(str(exc))
+        else:
+            st.caption("SHA-256: " + extraction["sha256"])
+            if extraction["warning"]:
+                st.warning(extraction["warning"])
+            for page in extraction["pages"]:
+                with st.expander(f"Página {page['page']}"):
+                    st.text(page["text"] or "Sin texto extraíble")
+            st.download_button("Descargar informe PDF", render_extraction_report(extraction),
+                               file_name="informe_extraccion.pdf", mime="application/pdf")

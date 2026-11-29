@@ -1,0 +1,76 @@
+"""Local PDF extraction and explicit, non-LLM report generation."""
+from hashlib import sha256
+from io import BytesIO
+from xml.sax.saxutils import escape
+
+from pypdf import PdfReader
+from pypdf.errors import PdfReadError
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+
+
+MAX_PDF_BYTES = 10 * 1024 * 1024
+MAX_PAGES = 100
+
+
+class DocumentError(ValueError):
+    pass
+
+
+def extract_pdf(content: bytes) -> dict:
+    if not content or len(content) > MAX_PDF_BYTES:
+        raise DocumentError("El PDF está vacío o supera 10 MB")
+    try:
+        reader = PdfReader(BytesIO(content), strict=True)
+        if reader.is_encrypted:
+            raise DocumentError("El PDF está protegido con contraseña")
+        if len(reader.pages) > MAX_PAGES:
+            raise DocumentError("El PDF supera 100 páginas")
+        pages = [{"page": index, "text": page.extract_text() or ""}
+                 for index, page in enumerate(reader.pages, 1)]
+    except (PdfReadError, OSError, ValueError) as exc:
+        if isinstance(exc, DocumentError):
+            raise
+        raise DocumentError("El archivo no es un PDF legible") from None
+    text_found = any(page["text"].strip() for page in pages)
+    return {"sha256": sha256(content).hexdigest(), "pages": pages, "textFound": text_found,
+            "warning": None if text_found else "No se detectó texto. El documento puede ser escaneado y requiere OCR."}
+
+
+def render_extraction_report(extraction: dict) -> bytes:
+    output = BytesIO()
+    styles = getSampleStyleSheet()
+    story = [Paragraph("SECOP Intelligence · informe de extracción", styles["Title"]),
+             Paragraph("El contenido procede del documento cargado y requiere revisión humana.", styles["Normal"]),
+             Spacer(1, 12), Paragraph("SHA-256: " + escape(extraction["sha256"]), styles["Normal"])]
+    for page in extraction["pages"]:
+        story.append(Spacer(1, 12))
+        story.append(Paragraph(f"Página {page['page']}", styles["Heading2"]))
+        story.append(Paragraph(escape(page["text"] or "Sin texto extraíble").replace("\n", "<br/>"), styles["BodyText"]))
+    SimpleDocTemplate(output, pagesize=A4).build(story)
+    return output.getvalue()
+
+
+def render_internal_scenario_xlsx(scenario: dict) -> bytes:
+    """Create an explicitly internal workbook from an already evaluated scenario."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Escenario interno"
+    sheet.append(["Simulación interna", "Valores en COP salvo margen"])
+    sheet["A1"].font = Font(bold=True)
+    for label, key in [("Costo", "costCop"), ("Contingencia", "contingencyCop"),
+                       ("Precio", "priceCop"), ("Utilidad", "profitCop"), ("Margen", "margin")]:
+        sheet.append([label, str(scenario[key])])
+    sheet.append(["Factible", "Sí" if scenario["feasible"] else "No"])
+    for reason in scenario.get("reasons", []):
+        sheet.append(["Observación", reason])
+    sheet.append(["Predicción", scenario.get("predictionReason", "No disponible")])
+    sheet.column_dimensions["A"].width = 22
+    sheet.column_dimensions["B"].width = 75
+    output = BytesIO()
+    workbook.save(output)
+    return output.getvalue()

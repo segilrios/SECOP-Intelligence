@@ -1,0 +1,2 @@
+# Implementación Streamlit — pendiente
+Crear app.py, requirements.txt fijado, Dockerfile, pages/components/services. Chat, HTTP interno, memoria UI por sesión, confirmación sin POST hasta check, raw, estados español, dashboard prioritario y documentos. No acceso directo PostgreSQL/OpenRouter. Ver diseno/DASHBOARD.md, CONTRATOS_HTTP.md y DOCUMENTOS.md. Librerías candidatas: streamlit, requests, pandas, plotly, pypdf, fpdf2, python-docx, openpyxl; fijar versiones verificadas T01/T05.

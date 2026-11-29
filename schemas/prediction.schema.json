@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "kind",
+    "probability",
+    "score",
+    "limitations"
+  ],
+  "properties": {
+    "kind": {
+      "enum": [
+        "validated_probability",
+        "heuristic_score",
+        "not_evaluable"
+      ]
+    },
+    "probability": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1
+    },
+    "score": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 100
+    },
+    "model_version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "trained_until": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "evaluation": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "cohort_n": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "evidence_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "validated_probability"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "model_version",
+          "evaluation",
+          "trained_until"
+        ],
+        "properties": {
+          "probability": {
+            "type": "number"
+          },
+          "score": {
+            "type": "null"
+          },
+          "model_version": {
+            "type": "string"
+          },
+          "evaluation": {
+            "type": "object"
+          },
+          "trained_until": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "heuristic_score"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "score": {
+            "type": "number"
+          },
+          "probability": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "not_evaluable"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "score": {
+            "type": "null"
+          },
+          "probability": {
+            "type": "null"
+          }
+        }
+      }
+    }
+  ]
+}
