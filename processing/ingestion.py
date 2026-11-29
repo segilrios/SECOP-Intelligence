@@ -4,15 +4,23 @@ from uuid import uuid4
 import psycopg
 
 
-def persist_company_snapshot(database_url: str, snapshot: dict, filename: str) -> dict:
+def persist_company_snapshot(database_url: str, snapshot: dict, filename: str, *, verify_current=None) -> dict:
     """Save an already validated snapshot and invalidate older draft decisions.
 
     Validation happens before this function. Any database failure rolls back the
     entire transaction, including invalidations and the new snapshot.
     """
+    def ensure_current():
+        if verify_current is None:
+            return
+        current = verify_current()
+        if (current["sha256"], current["mappingHash"]) != (snapshot["sha256"], snapshot["mappingHash"]):
+            raise ValueError("El archivo o mapeo cambió durante la sincronización")
+
     with psycopg.connect(database_url) as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", ("secop-company-snapshot",))
+            ensure_current()
             cur.execute("SELECT version, status FROM secop.company_snapshot WHERE sha256 = %s AND mapping_hash = %s", (snapshot["sha256"], snapshot["mappingHash"]))
             existing = cur.fetchone()
             if existing and existing[1] == "valid":
@@ -42,4 +50,5 @@ def persist_company_snapshot(database_url: str, snapshot: dict, filename: str) -
                     SELECT 1 FROM secop.proposal_draft p
                     WHERE p.proposal_id = pending_action.proposal_id
                     AND p.version = pending_action.version AND p.status = 'stale')""")
+            ensure_current()
     return {"version": str(version), "changed": True, "sha256": snapshot["sha256"], "mappingHash": snapshot["mappingHash"]}

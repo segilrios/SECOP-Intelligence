@@ -143,7 +143,7 @@ def synchronize_company(x_internal_token: str | None = Header(default=None)):
         raise HTTPException(status_code=422, detail="No se encuentra el CSV empresarial") from None
     try:
         from processing.ingestion import persist_company_snapshot
-        return persist_company_snapshot(database_url, snapshot, os.environ.get("COMPANY_FILE", "empresa.csv"))
+        return persist_company_snapshot(database_url, snapshot, filename, verify_current=lambda: company(x_internal_token))
     except Exception:
         raise HTTPException(status_code=503, detail="No fue posible guardar la versión empresarial") from None
 
