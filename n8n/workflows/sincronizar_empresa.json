@@ -37,8 +37,8 @@
         "headerParameters": {
           "parameters": [
             {
-              "name": "X-Internal-Token",
-              "value": "={{ $env.INTERNAL_WEBHOOK_TOKEN }}"
+              "name": "X-Worker-Token",
+              "value": "={{ $env.INGEST_WORKER_TOKEN }}"
             }
           ]
         },

@@ -172,7 +172,7 @@ def download_window(directory: Path, dataset: str, start: str, end: str, *, page
                 _atomic_write(raw_path, raw)
             elif raw_path.is_symlink() or sha256(_read_file(raw_path)).hexdigest() != digest:
                 raise DownloadError("El lote existente no coincide con su hash")
-            manifest = {"dataset": dataset, "start": start, "endExclusive": end, "offset": offset,
+            manifest = {"dataset": dataset, "coverage": "full", "start": start, "endExclusive": end, "offset": offset,
                         "limit": page_size, "count": len(rows), "sha256": digest, "file": raw_path.name,
                         "retrievedAt": datetime.now(timezone.utc).isoformat(),
                         "source": f"https://www.datos.gov.co/resource/{dataset}.json"}

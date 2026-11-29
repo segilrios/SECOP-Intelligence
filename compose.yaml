@@ -31,6 +31,7 @@ services:
       COMPANY_FILE: ${COMPANY_FILE:-empresa.csv}
       AFFINITY_THRESHOLD: ${AFFINITY_THRESHOLD:-70}
       INGEST_DATABASE_URL: ${INGEST_DATABASE_URL:-}
+      INGEST_WORKER_TOKEN: ${INGEST_WORKER_TOKEN:-}
     volumes:
       - ./data/empresa:/data/empresa:ro
       - ./config:/config:ro
@@ -47,6 +48,7 @@ services:
       DB_POSTGRESDB_PASSWORD: ${N8N_DB_PASSWORD:?Configure N8N_DB_PASSWORD in .env}
       N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?Configure N8N_ENCRYPTION_KEY in .env}
       INTERNAL_WEBHOOK_TOKEN: ${INTERNAL_WEBHOOK_TOKEN:?Configure INTERNAL_WEBHOOK_TOKEN in .env}
+      INGEST_WORKER_TOKEN: ${INGEST_WORKER_TOKEN:-}
       GENERIC_TIMEZONE: America/Bogota
       TZ: America/Bogota
       N8N_SECURE_COOKIE: 'false'

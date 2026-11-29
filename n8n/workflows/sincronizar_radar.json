@@ -1,0 +1,146 @@
+{
+  "name": "SECOP muestra e ingesta y radar",
+  "nodes": [
+    {
+      "id": "schedule",
+      "name": "Cada seis horas",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 6
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sample",
+      "name": "Guardar muestra",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://processing:8000/v1/secop/muestra",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Worker-Token",
+              "value": "={{ $env.INGEST_WORKER_TOKEN }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ingest",
+      "name": "Importar muestra",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://processing:8000/v1/secop/ingestar",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Worker-Token",
+              "value": "={{ $env.INGEST_WORKER_TOKEN }}"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({manifestFile: $json.manifestFile}) }}"
+      }
+    },
+    {
+      "id": "radar",
+      "name": "Actualizar radar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://processing:8000/v1/radar/sincronizar",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Worker-Token",
+              "value": "={{ $env.INGEST_WORKER_TOKEN }}"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({manifestFile: $json.manifestFile}) }}"
+      }
+    }
+  ],
+  "connections": {
+    "Cada seis horas": {
+      "main": [
+        [
+          {
+            "node": "Guardar muestra",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar muestra": {
+      "main": [
+        [
+          {
+            "node": "Importar muestra",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Importar muestra": {
+      "main": [
+        [
+          {
+            "node": "Actualizar radar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}

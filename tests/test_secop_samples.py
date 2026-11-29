@@ -8,8 +8,8 @@ from processing.secop_samples import collect_sample
 
 def test_sample_manifest_confirms_hash_and_filter(tmp_path, monkeypatch):
     monkeypatch.setattr("processing.secop_samples.latest_processes", lambda limit: {
-        "source": "fuente-sintetica", "filters": {"$limit": limit},
-        "retrievedAt": "2026-01-01T00:00:00Z", "items": [{"processId": "fixture"}]})
+        "source": "https://www.datos.gov.co/resource/p6dx-8zbt.json", "filters": {"$limit": limit},
+        "retrievedAt": "2026-01-01T00:00:00Z", "items": [{"processId": "fixture", "raw": {"id_del_proceso": "fixture"}}]})
     result = collect_sample(tmp_path, 1)
     payload = (tmp_path / result["file"]).read_bytes()
     assert hashlib.sha256(payload).hexdigest() == result["sha256"]
@@ -17,6 +17,9 @@ def test_sample_manifest_confirms_hash_and_filter(tmp_path, monkeypatch):
     manifests = list(tmp_path.glob("*.manifest.json"))
     assert len(manifests) == 1
     assert json.loads(manifests[0].read_text())["sha256"] == result["sha256"]
+    from processing.secop_ingestion import read_manifest
+    _, rows, _ = read_manifest(tmp_path, result["manifestFile"])
+    assert rows == [{"id_del_proceso": "fixture"}]
     assert not list(tmp_path.glob("*.part"))
 
 

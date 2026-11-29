@@ -22,7 +22,6 @@ def test_alert_identity_is_stable_and_changes_with_source_version():
 def test_persistence_refuses_source_that_changed_before_writing(monkeypatch):
     from processing.alerts import persist_alert_candidates
     import psycopg
-    import pytest
 
     statements = []
     class Cursor:
@@ -51,6 +50,7 @@ def test_persistence_refuses_source_that_changed_before_writing(monkeypatch):
                                                      "raw": {"id": "A", "version": 1}}]}
     source = {"source": "fixture", "retrievedAt": "2026-01-01", "filters": {}}
     alerts = build_alert_candidates(ranking, company, source, .7)
-    with pytest.raises(ValueError, match="cambiado"):
-        persist_alert_candidates("unused", alerts, company)
+    result = persist_alert_candidates("unused", alerts, company)
+    assert result["skippedProcessIds"] == ["A"]
+    assert result["inserted"] == 0
     assert not any("INSERT INTO" in statement for statement in statements)

@@ -40,6 +40,7 @@ def persist_alert_candidates(database_url, alerts, company):
     from psycopg.types.json import Jsonb
 
     inserted = 0
+    skipped = []
     with psycopg.connect(database_url) as connection:
         with connection.cursor() as cursor:
             cursor.execute("""SELECT version FROM secop.company_snapshot
@@ -55,7 +56,8 @@ def persist_alert_candidates(database_url, alerts, company):
                 process = cursor.fetchone()
                 source_raw = alert["draft"]["evidence"]["raw"]
                 if process is None or any(process[0].get(key) != value for key, value in source_raw.items()):
-                    raise ValueError("El proceso ha cambiado o aún no está sincronizado")
+                    skipped.append(process_id)
+                    continue
                 draft = alert["draft"]
                 created_at = datetime.fromisoformat(draft["createdAt"].replace("Z", "+00:00"))
                 if created_at.tzinfo is None:
@@ -86,4 +88,4 @@ def persist_alert_candidates(database_url, alerts, company):
                     ON CONFLICT (process_id, kind, version_key) DO NOTHING RETURNING alert_id""",
                     (alert["alertId"], process_id, alert["versionKey"], Jsonb(alert)))
                 inserted += cursor.fetchone() is not None
-    return {"inserted": inserted, "duplicates": len(alerts) - inserted}
+    return {"inserted": inserted, "duplicates": len(alerts) - inserted - len(skipped), "skippedProcessIds": skipped}

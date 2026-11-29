@@ -30,6 +30,8 @@ def read_manifest(directory: Path, name: str):
         raw_name = manifest["file"]
         if dataset not in DATASETS or not isinstance(raw_name, str) or Path(raw_name).name != raw_name or not raw_name.endswith(".json"):
             raise ValueError("Manifiesto inválido")
+        if manifest.get("coverage") != "full":
+            raise ValueError("La cobertura del lote no garantiza registros completos")
         if manifest["source"] != f"https://www.datos.gov.co/resource/{dataset}.json":
             raise ValueError("Fuente de manifiesto inválida")
         raw_path = directory / raw_name
@@ -45,7 +47,9 @@ def read_manifest(directory: Path, name: str):
             records = [item["raw"] for item in payload["items"]]
         else:
             records = payload
-        if not isinstance(records, list) or len(records) != manifest["count"] or any(not isinstance(item, dict) for item in records):
+        if (not isinstance(records, list) or not isinstance(manifest["count"], int) or isinstance(manifest["count"], bool)
+                or not 0 <= manifest["count"] <= 500 or len(records) != manifest["count"]
+                or any(not isinstance(item, dict) for item in records)):
             raise ValueError("El número o formato de registros no coincide")
         retrieved = datetime.fromisoformat(manifest["retrievedAt"].replace("Z", "+00:00"))
         if retrieved.tzinfo is None:

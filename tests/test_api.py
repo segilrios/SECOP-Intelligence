@@ -126,8 +126,9 @@ def test_invalid_company_sync_quarantines_without_connecting(monkeypatch, tmp_pa
     monkeypatch.setenv("COMPANY_DIR", str(company_dir))
     monkeypatch.setenv("COMPANY_FILE", "empresa.csv")
     monkeypatch.setenv("INGEST_DATABASE_URL", "postgresql://invalid")
+    monkeypatch.setenv("INGEST_WORKER_TOKEN", "worker")
     monkeypatch.setenv("REJECTED_DIR", str(rejected))
-    response = client.post("/v1/empresa/sincronizar", headers={"X-Internal-Token": "test-token"})
+    response = client.post("/v1/empresa/sincronizar", headers={"X-Worker-Token": "worker"})
     assert response.status_code == 422
     assert source.read_text(encoding="utf-8") == "tipo,id\ninventario,1\n"
     assert len(list(rejected.glob("*.csv"))) == 1
@@ -198,8 +199,95 @@ def test_invalid_mapping_does_not_quarantine_company(monkeypatch, tmp_path):
     monkeypatch.setenv("COMPANY_FILE", "empresa.csv")
     monkeypatch.setenv("COMPANY_MAPPING_FILE", str(mapping))
     monkeypatch.setenv("INGEST_DATABASE_URL", "postgresql://invalid")
+    monkeypatch.setenv("INGEST_WORKER_TOKEN", "worker")
     monkeypatch.setenv("REJECTED_DIR", str(rejected))
-    response = client.post("/v1/empresa/sincronizar", headers={"X-Internal-Token": "test-token"})
+    response = client.post("/v1/empresa/sincronizar", headers={"X-Worker-Token": "worker"})
     assert response.status_code == 503
     assert not list(rejected.iterdir())
     assert source.read_bytes() == fixture.read_bytes()
+
+
+def test_radar_worker_requires_own_token_and_triggers_partial_drafts(monkeypatch, tmp_path):
+    fixture = Path(__file__).parent / "fixtures" / "empresa_fixture.csv"
+    (tmp_path / "empresa_dummy.csv").write_bytes(fixture.read_bytes())
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "internal")
+    monkeypatch.setenv("INGEST_WORKER_TOKEN", "worker")
+    monkeypatch.setenv("INGEST_DATABASE_URL", "not-used")
+    monkeypatch.setenv("COMPANY_DIR", str(tmp_path))
+    monkeypatch.setenv("COMPANY_FILE", "empresa_dummy.csv")
+    monkeypatch.setenv("AFFINITY_THRESHOLD", "0")
+    monkeypatch.setattr("processing.api.latest_processes", lambda limit: {
+        "items": [{"processId": "a", "title": "Disyuntor", "raw": {}}],
+        "source": "fixture", "retrievedAt": "2026-01-01", "filters": {"limit": limit}})
+    seen = []
+    def persist(url, candidates, snapshot):
+        seen.extend(candidates)
+        return {"inserted": 1, "duplicates": 0, "skippedProcessIds": []}
+    monkeypatch.setattr("processing.alerts.persist_alert_candidates", persist)
+    assert client.post("/v1/radar/sincronizar", headers={"X-Worker-Token": "internal"}).status_code == 401
+    response = client.post("/v1/radar/sincronizar", headers={"X-Worker-Token": "worker"})
+    assert response.status_code == 200
+    assert response.json()["inserted"] == 1
+    assert seen[0]["draft"]["status"] == "partial"
+
+
+def test_worker_rejects_shared_read_token(monkeypatch):
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "same")
+    monkeypatch.setenv("INGEST_WORKER_TOKEN", "same")
+    response = client.post("/v1/radar/sincronizar", headers={"X-Worker-Token": "same"})
+    assert response.status_code == 401
+
+
+def test_ingest_worker_requires_worker_token_and_named_manifest(monkeypatch):
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "internal")
+    monkeypatch.setenv("INGEST_WORKER_TOKEN", "worker")
+    monkeypatch.setenv("INGEST_DATABASE_URL", "unused")
+    seen = []
+    def fake_ingest(url, directory, name):
+        seen.append(name)
+        return {"duplicate": False, "changed": 1}
+    monkeypatch.setattr("processing.secop_ingestion.ingest_manifest", fake_ingest)
+    payload = {"manifestFile": "fixture.manifest.json"}
+    assert client.post("/v1/secop/ingestar", headers={"X-Worker-Token": "internal"}, json=payload).status_code == 401
+    response = client.post("/v1/secop/ingestar", headers={"X-Worker-Token": "worker"}, json=payload)
+    assert response.status_code == 200
+    assert seen == ["fixture.manifest.json"]
+
+
+def test_automatic_pipeline_uses_the_same_verified_batch(monkeypatch, tmp_path):
+    fixture = Path(__file__).parent / "fixtures" / "empresa_fixture.csv"
+    (tmp_path / "empresa_dummy.csv").write_bytes(fixture.read_bytes())
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "internal")
+    monkeypatch.setenv("INGEST_WORKER_TOKEN", "worker")
+    monkeypatch.setenv("INGEST_DATABASE_URL", "not-used")
+    monkeypatch.setenv("COMPANY_DIR", str(tmp_path))
+    monkeypatch.setenv("COMPANY_FILE", "empresa_dummy.csv")
+    monkeypatch.setenv("SECOP_SAMPLE_DIR", str(tmp_path))
+    monkeypatch.setenv("AFFINITY_THRESHOLD", "0")
+    raw = {"id_del_proceso": "fixture", "nombre_del_procedimiento": "Disyuntor"}
+    fake_source = {"items": [{"processId": "fixture", "title": "Disyuntor", "raw": raw}],
+                   "source": "https://www.datos.gov.co/resource/p6dx-8zbt.json",
+                   "retrievedAt": "2026-01-01T00:00:00+00:00", "filters": {"limit": 1}}
+    monkeypatch.setattr("processing.secop_samples.latest_processes", lambda limit: fake_source)
+    from processing.secop_ingestion import read_manifest
+    def fake_ingest(url, directory, name):
+        _, rows, _ = read_manifest(directory, name)
+        assert rows == [raw]
+        return {"duplicate": False, "changed": len(rows)}
+    monkeypatch.setattr("processing.secop_ingestion.ingest_manifest", fake_ingest)
+    seen = []
+    def fake_persist(url, candidates, snapshot):
+        seen.extend(candidates)
+        return {"inserted": len(candidates), "duplicates": 0, "skippedProcessIds": []}
+    monkeypatch.setattr("processing.alerts.persist_alert_candidates", fake_persist)
+    headers = {"X-Worker-Token": "worker"}
+    sample = client.post("/v1/secop/muestra", headers=headers)
+    assert sample.status_code == 200
+    imported = client.post("/v1/secop/ingestar", headers=headers,
+                           json={"manifestFile": sample.json()["manifestFile"]})
+    assert imported.status_code == 200
+    radar = client.post("/v1/radar/sincronizar", headers=headers,
+                       json={"manifestFile": imported.json()["manifestFile"]})
+    assert radar.status_code == 200
+    assert radar.json()["inserted"] == 1
+    assert seen[0]["draft"]["evidence"]["raw"] == raw

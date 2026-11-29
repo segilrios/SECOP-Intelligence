@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from processing.company import CompanyError, MappingError, SourceChangedError, read_company
 from processing.optimization import evaluate_scenario
-from processing.secop import SecopError, latest_processes
+from processing.secop import SecopError, latest_processes, present_processes
 
 app = FastAPI(title="SECOP processing", docs_url=None, redoc_url=None)
 
@@ -111,8 +111,9 @@ def demo_company(x_internal_token: str | None = Header(default=None)):
 
 
 @app.post("/v1/empresa/sincronizar")
-def synchronize_company(x_internal_token: str | None = Header(default=None)):
-    authorize(x_internal_token)
+def synchronize_company(x_worker_token: str | None = Header(default=None)):
+    authorize_worker(x_worker_token)
+    service_token = os.environ.get("INTERNAL_WEBHOOK_TOKEN")
     database_url = os.environ.get("INGEST_DATABASE_URL", "")
     if not database_url:
         raise HTTPException(status_code=503, detail="La conexión de ingesta aún no está configurada")
@@ -128,7 +129,7 @@ def synchronize_company(x_internal_token: str | None = Header(default=None)):
         if time.time() - before.st_mtime < 30:
             raise HTTPException(status_code=409, detail="El archivo aún puede estar en escritura")
         try:
-            snapshot = company(x_internal_token)
+            snapshot = company(service_token)
         except HTTPException as exc:
             if exc.status_code == 422 and path.is_file() and not path.is_symlink():
                 current = path.stat()
@@ -147,14 +148,14 @@ def synchronize_company(x_internal_token: str | None = Header(default=None)):
         raise HTTPException(status_code=422, detail="No se encuentra el CSV empresarial") from None
     try:
         from processing.ingestion import persist_company_snapshot
-        return persist_company_snapshot(database_url, snapshot, filename, verify_current=lambda: company(x_internal_token))
+        return persist_company_snapshot(database_url, snapshot, filename, verify_current=lambda: company(service_token))
     except Exception:
         raise HTTPException(status_code=503, detail="No fue posible guardar la versión empresarial") from None
 
 
 @app.post("/v1/secop/muestra")
-def sample_secop(x_internal_token: str | None = Header(default=None)):
-    authorize(x_internal_token)
+def sample_secop(x_worker_token: str | None = Header(default=None)):
+    authorize_worker(x_worker_token)
     from processing.secop_samples import collect_sample
     try:
         return collect_sample(Path(os.environ.get("SECOP_SAMPLE_DIR", "/data/raw/secop/procesos")))
@@ -258,3 +259,65 @@ def draft(payload: DraftRequest, x_internal_token: str | None = Header(default=N
     if opportunity is None:
         raise HTTPException(status_code=404, detail="El proceso no aparece en la muestra reciente; actualice el radar")
     return partial_draft(opportunity, snapshot, recent)
+
+
+def authorize_worker(token: str | None):
+    expected = os.environ.get("INGEST_WORKER_TOKEN", "")
+    if not expected or expected == os.environ.get("INTERNAL_WEBHOOK_TOKEN") or not token or not hmac.compare_digest(expected, token):
+        raise HTTPException(status_code=401, detail="Acceso del proceso automático no autorizado")
+
+
+class RadarSync(BaseModel):
+    manifestFile: str = Field(min_length=1, max_length=255)
+
+
+@app.post("/v1/radar/sincronizar")
+def synchronize_radar(payload: RadarSync | None = None, x_worker_token: str | None = Header(default=None)):
+    authorize_worker(x_worker_token)
+    database_url = os.environ.get("INGEST_DATABASE_URL", "")
+    if not database_url:
+        raise HTTPException(status_code=503, detail="La conexión de ingesta aún no está configurada")
+    from processing.alerts import build_alert_candidates, persist_alert_candidates
+    from processing.relevance import rank_opportunities
+    service_token = os.environ.get("INTERNAL_WEBHOOK_TOKEN")
+    snapshot = company(service_token)
+    try:
+        if payload:
+            from processing.secop_ingestion import read_manifest
+            manifest, rows, _ = read_manifest(Path(os.environ.get("SECOP_SAMPLE_DIR", "/data/raw/secop/procesos")),
+                                              payload.manifestFile)
+            if manifest["dataset"] != "p6dx-8zbt":
+                raise ValueError("El radar requiere un lote de procesos")
+            recent = present_processes(rows, retrieved_at=manifest["retrievedAt"], filters=manifest.get("filters", {}))
+        else:
+            recent = latest_processes(20)
+        ranking = rank_opportunities(recent["items"], snapshot["inventory"])
+        threshold = float(os.environ.get("AFFINITY_THRESHOLD", "70")) / 100
+        candidates = build_alert_candidates(ranking, snapshot, recent, threshold)
+        persisted = persist_alert_candidates(database_url, candidates, snapshot)
+    except SecopError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+    except Exception:
+        raise HTTPException(status_code=503, detail="No fue posible sincronizar el radar") from None
+    return {"candidates": len(candidates), **persisted, "retrievedAt": recent["retrievedAt"]}
+
+
+class IngestManifest(BaseModel):
+    manifestFile: str = Field(min_length=1, max_length=255)
+
+
+@app.post("/v1/secop/ingestar")
+def ingest_secop(payload: IngestManifest, x_worker_token: str | None = Header(default=None)):
+    authorize_worker(x_worker_token)
+    database_url = os.environ.get("INGEST_DATABASE_URL", "")
+    if not database_url:
+        raise HTTPException(status_code=503, detail="La conexión de ingesta aún no está configurada")
+    from processing.secop_ingestion import ingest_manifest
+    try:
+        result = ingest_manifest(database_url, Path(os.environ.get("SECOP_SAMPLE_DIR", "/data/raw/secop/procesos")),
+                                 payload.manifestFile)
+        return {**result, "manifestFile": payload.manifestFile}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except Exception:
+        raise HTTPException(status_code=503, detail="No fue posible importar el lote SECOP") from None
