@@ -107,11 +107,25 @@ def synchronize_company(x_internal_token: str | None = Header(default=None)):
     if filename not in {"empresa.csv", "empresa_dummy.csv"}:
         raise HTTPException(status_code=400, detail="Nombre de CSV no permitido")
     path = root / filename
+    if filename == "empresa.csv" and os.environ.get("COMPANY_MAPPING_APPROVED") != "true":
+        raise HTTPException(status_code=422, detail="Revise y apruebe el mapeo del CSV real antes de importarlo")
     try:
         before = path.stat()
         if time.time() - before.st_mtime < 30:
             raise HTTPException(status_code=409, detail="El archivo aún puede estar en escritura")
-        snapshot = company(x_internal_token)
+        try:
+            snapshot = company(x_internal_token)
+        except HTTPException as exc:
+            if exc.status_code == 422 and path.is_file() and not path.is_symlink():
+                current = path.stat()
+                if (before.st_size, before.st_mtime_ns) != (current.st_size, current.st_mtime_ns):
+                    raise HTTPException(status_code=409, detail="El archivo cambió durante la lectura") from None
+                from processing.quarantine import quarantine_company
+                try:
+                    quarantine_company(path, Path(os.environ.get("REJECTED_DIR", "/data/rejected")), str(exc.detail))
+                except (OSError, ValueError):
+                    raise HTTPException(status_code=503, detail="No se pudo guardar la copia de cuarentena") from None
+            raise
         after = path.stat()
         if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
             raise HTTPException(status_code=409, detail="El archivo cambió durante la lectura")
@@ -189,3 +203,21 @@ def extract_document(payload: PdfExtraction, x_internal_token: str | None = Head
         return extract_pdf(base64.b64decode(payload.contentBase64, validate=True))
     except (binascii.Error, DocumentError):
         raise HTTPException(status_code=422, detail="No fue posible leer el PDF") from None
+
+
+@app.get("/v1/afinidad")
+def affinity(x_internal_token: str | None = Header(default=None)):
+    authorize(x_internal_token)
+    from processing.relevance import rank_opportunities
+    snapshot = company(x_internal_token)
+    try:
+        recent = latest_processes(20)
+        result = rank_opportunities(recent["items"], snapshot["inventory"])
+    except SecopError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    result.update({"source": recent["source"], "retrievedAt": recent["retrievedAt"],
+                   "filters": recent["filters"], "companySha256": snapshot["sha256"],
+                   "synthetic": snapshot["synthetic"]})
+    return result

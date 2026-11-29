@@ -74,6 +74,19 @@ with radar_tab:
                     st.json(item.get("raw", {}))
             if not data.get("items"):
                 st.info("La consulta no devolvió resultados.")
+    if st.button("Comparar con inventario"):
+        with st.spinner("Consultando SECOP y calculando afinidad…"):
+            data = call("GET", "/afinidad")
+        if data:
+            if data.get("synthetic"):
+                st.warning("La comparación usa datos empresariales ficticios")
+            st.info(data.get("method", ""))
+            st.warning(data.get("warning", ""))
+            for item in data.get("items", []):
+                with st.expander(f"{item.get('title') or 'Proceso sin título'} · {item.get('processId') or 'ID no disponible'}"):
+                    st.write("Afinidad relativa:", item.get("score") if item.get("score") is not None else "Desconocida")
+                    st.write("Términos coincidentes:", ", ".join(item.get("sharedTerms", [])) or "Ninguno")
+                    st.json(item.get("raw", {}))
 with company_tab:
     st.write("Consulta del CSV empresarial configurado")
     if st.button("Consultar empresa"):
