@@ -150,13 +150,19 @@ def read_company(path: Path, mapping: dict | None = None) -> dict:
     if len(set(fieldnames)) != len(fieldnames):
         raise CompanyError("El CSV contiene columnas duplicadas")
     inventory, cash = [], []
-    identifiers = set()
+    inventory_ids, cash_ids = set(), set()
     opening_count = 0
     for line, row in enumerate(_rows(reader), 2):
         if None in row or any(value is None for value in row.values()):
             raise CompanyError(f"Línea {line}: número de columnas incorrecto")
         kind = (row.get("tipo") or "").strip()
         identifier = (row.get("id") or "").strip()
+        if kind == "inventario":
+            identifiers = inventory_ids
+        elif kind in {"real", "proyectado", "saldo_inicial"}:
+            identifiers = cash_ids
+        else:
+            raise CompanyError(f"Línea {line}: tipo de fila desconocido")
         if not identifier or identifier in identifiers:
             raise CompanyError(f"Línea {line}: identificador vacío o duplicado")
         identifiers.add(identifier)
@@ -182,8 +188,6 @@ def read_company(path: Path, mapping: dict | None = None) -> dict:
             cash.append({"id": identifier, "description": description, "date": event_date,
                 "amountCop": str(_number(row.get("monto_cop"), "monto", line, allow_negative=True, decimal_places=2)),
                 "kind": kind})
-        else:
-            raise CompanyError(f"Línea {line}: tipo de fila desconocido")
     if not inventory and not cash:
         raise CompanyError("El CSV no contiene registros")
     balance = None

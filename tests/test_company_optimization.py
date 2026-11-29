@@ -128,3 +128,12 @@ def test_company_rejects_extreme_exponents(tmp_path):
     source.write_text(text.replace("10,100000", "1e999999999,100000"), encoding="utf-8")
     with pytest.raises(CompanyError, match="rango"):
         read_company(source)
+
+
+def test_inventory_and_cash_can_share_identifier_without_collision(tmp_path):
+    source = tmp_path / "company.csv"
+    text = FIXTURE.read_text(encoding="utf-8").replace("real,C001,", "real,SKU001,")
+    source.write_text(text, encoding="utf-8")
+    result = read_company(source)
+    assert result["inventory"][0]["sku"] == "SKU001"
+    assert any(event["id"] == "SKU001" for event in result["cashEvents"])
