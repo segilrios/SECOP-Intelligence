@@ -34,10 +34,14 @@ def read_company(path: Path) -> dict:
     required = {"tipo", "id", "descripcion", "unidad", "cantidad", "costo_unitario_cop", "fecha", "monto_cop"}
     if not reader.fieldnames or not required.issubset(reader.fieldnames):
         raise CompanyError("Las columnas no coinciden con el mapeo de ejemplo; revise el CSV real")
+    if len(set(reader.fieldnames)) != len(reader.fieldnames):
+        raise CompanyError("El CSV contiene columnas duplicadas")
     inventory, cash = [], []
     identifiers = set()
     opening_count = 0
     for line, row in enumerate(reader, 2):
+        if None in row or any(value is None for value in row.values()):
+            raise CompanyError(f"Línea {line}: número de columnas incorrecto")
         kind = (row.get("tipo") or "").strip()
         identifier = (row.get("id") or "").strip()
         if not identifier or identifier in identifiers:

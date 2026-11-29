@@ -54,3 +54,16 @@ def test_company_rejects_events_before_opening_balance(tmp_path):
 def test_scenario_rejects_out_of_range_amounts():
     with pytest.raises(ValueError, match=r"10\^18"):
         evaluate_scenario("1e999999999", "0", "0", "100", ".1", "100")
+
+
+def test_company_rejects_duplicate_or_extra_columns(tmp_path):
+    source = tmp_path / "bad.csv"
+    text = FIXTURE.read_text(encoding="utf-8")
+    source.write_text(text.replace("tipo,id,descripcion", "tipo,id,id,descripcion"), encoding="utf-8")
+    with pytest.raises(CompanyError, match="columnas duplicadas"):
+        read_company(source)
+    lines = text.splitlines()
+    lines[1] += ",dato-extra"
+    source.write_text("\n".join(lines), encoding="utf-8")
+    with pytest.raises(CompanyError, match="número de columnas"):
+        read_company(source)
