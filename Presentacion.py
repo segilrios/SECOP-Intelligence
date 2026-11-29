@@ -29,7 +29,7 @@ SLIDES = [
         "Se requiere validar credenciales, memoria persistente, nodos, ejecución de herramientas y aislamiento de sesiones."]),
     ("Diseño y trazabilidad", "De los criterios a la evidencia", [
         "SPEC define historias y criterios. PLAN describe arquitectura. TASKS ordena dependencias y pruebas.",
-        "Streamlit actúa como cliente y procesa documentos. n8n orquesta; PostgreSQL está previsto para persistencia.",
+        "Streamlit actúa como cliente y procesa documentos. n8n orquesta y PostgreSQL está previsto para persistencia.",
         "Los cálculos deterministas permanecen separados de las respuestas del modelo de lenguaje."]),
     ("Fuentes y controles", "Evidencia antes de la decisión", [
         "Cada consulta muestra identificadores, fuente, fecha y resultado original disponible.",
