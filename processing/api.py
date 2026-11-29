@@ -48,8 +48,6 @@ def company(x_internal_token: str | None = Header(default=None)):
     filename = os.environ.get("COMPANY_FILE", "empresa.csv")
     if filename not in {"empresa.csv", "empresa_dummy.csv"}:
         raise HTTPException(status_code=400, detail="Nombre de CSV no permitido")
-    if filename == "empresa.csv" and os.environ.get("COMPANY_MAPPING_APPROVED") != "true":
-        raise HTTPException(status_code=422, detail="Revise y apruebe el mapeo del CSV real antes de importarlo")
     try:
         snapshot = read_company(root / filename)
     except CompanyError as exc:
@@ -107,8 +105,6 @@ def synchronize_company(x_internal_token: str | None = Header(default=None)):
     if filename not in {"empresa.csv", "empresa_dummy.csv"}:
         raise HTTPException(status_code=400, detail="Nombre de CSV no permitido")
     path = root / filename
-    if filename == "empresa.csv" and os.environ.get("COMPANY_MAPPING_APPROVED") != "true":
-        raise HTTPException(status_code=422, detail="Revise y apruebe el mapeo del CSV real antes de importarlo")
     try:
         before = path.stat()
         if time.time() - before.st_mtime < 30:

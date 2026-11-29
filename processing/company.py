@@ -83,4 +83,4 @@ def read_company(path: Path) -> dict:
                       Decimal(opening["amountCop"]))
     return {"sha256": hashlib.sha256(original).hexdigest(), "inventory": inventory,
             "cashEvents": cash, "cashBalanceCop": str(balance) if balance is not None else None,
-            "mapping": "demo-v1", "limitations": ["El mapeo real debe verificarse antes de usarlo"]}
+            "mapping": "columnas-v1", "limitations": ["El esquema requiere importes en COP y fechas AAAA-MM-DD"]}

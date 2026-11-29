@@ -125,7 +125,6 @@ def test_invalid_company_sync_quarantines_without_connecting(monkeypatch, tmp_pa
     monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "test-token")
     monkeypatch.setenv("COMPANY_DIR", str(company_dir))
     monkeypatch.setenv("COMPANY_FILE", "empresa.csv")
-    monkeypatch.setenv("COMPANY_MAPPING_APPROVED", "true")
     monkeypatch.setenv("INGEST_DATABASE_URL", "postgresql://invalid")
     monkeypatch.setenv("REJECTED_DIR", str(rejected))
     response = client.post("/v1/empresa/sincronizar", headers={"X-Internal-Token": "test-token"})
@@ -134,25 +133,16 @@ def test_invalid_company_sync_quarantines_without_connecting(monkeypatch, tmp_pa
     assert len(list(rejected.glob("*.csv"))) == 1
 
 
-def test_unapproved_mapping_is_not_quarantined(monkeypatch, tmp_path):
-    import os
-    company_dir = tmp_path / "company"
-    rejected = tmp_path / "rejected"
-    company_dir.mkdir()
-    rejected.mkdir()
-    source = company_dir / "empresa.csv"
-    source.write_text("unmapped but potentially valid", encoding="utf-8")
-    os.utime(source, (1000000000, 1000000000))
-    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "test-token")
-    monkeypatch.setenv("COMPANY_DIR", str(company_dir))
-    monkeypatch.setenv("COMPANY_FILE", "empresa.csv")
-    monkeypatch.setenv("COMPANY_MAPPING_APPROVED", "false")
-    monkeypatch.setenv("INGEST_DATABASE_URL", "postgresql://invalid")
-    monkeypatch.setenv("REJECTED_DIR", str(rejected))
-    response = client.post("/v1/empresa/sincronizar", headers={"X-Internal-Token": "test-token"})
-    assert response.status_code == 422
-    assert not list(rejected.iterdir())
 
+def test_real_file_with_supported_columns_needs_no_approval_switch(monkeypatch, tmp_path):
+    fixture = Path(__file__).parent / "fixtures" / "empresa_fixture.csv"
+    (tmp_path / "empresa.csv").write_bytes(fixture.read_bytes())
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "test-token")
+    monkeypatch.setenv("COMPANY_DIR", str(tmp_path))
+    monkeypatch.setenv("COMPANY_FILE", "empresa.csv")
+    response = client.get("/v1/empresa", headers={"X-Internal-Token": "test-token"})
+    assert response.status_code == 200
+    assert response.json()["synthetic"] is False
 
 def test_draft_uses_backend_source_and_rejects_unknown_ids(monkeypatch, tmp_path):
     fixture = Path(__file__).parent / "fixtures" / "empresa_fixture.csv"

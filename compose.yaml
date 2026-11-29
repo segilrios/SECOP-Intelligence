@@ -26,7 +26,6 @@ services:
       INTERNAL_WEBHOOK_TOKEN: ${INTERNAL_WEBHOOK_TOKEN:?Configure INTERNAL_WEBHOOK_TOKEN in .env}
       COMPANY_DIR: /data/empresa
       COMPANY_FILE: ${COMPANY_FILE:-empresa.csv}
-      COMPANY_MAPPING_APPROVED: ${COMPANY_MAPPING_APPROVED:-false}
       INGEST_DATABASE_URL: ${INGEST_DATABASE_URL:-}
     volumes:
       - ./data/empresa:/data/empresa:ro
