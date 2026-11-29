@@ -82,8 +82,16 @@ with radar_tab:
                 st.warning("La comparación usa datos empresariales ficticios")
             st.info(data.get("method", ""))
             st.warning(data.get("warning", ""))
+            st.caption(f"Fuente: {data.get('source', '')} · Consulta: {data.get('retrievedAt', '')}")
+            st.caption(f"Versión empresarial SHA-256: {data.get('companySha256', '')}")
+            with st.expander("Filtros de la consulta"):
+                st.json(data.get("filters", {}))
             for item in data.get("items", []):
                 with st.expander(f"{item.get('title') or 'Proceso sin título'} · {item.get('processId') or 'ID no disponible'}"):
+                    st.write("Entidad:", item.get("entity") or "Desconocida")
+                    st.write("Estado en fuente:", item.get("sourceStatus") or "Desconocido")
+                    if item.get("sourceUrl"):
+                        st.write(item["sourceUrl"])
                     st.write("Afinidad relativa:", item.get("score") if item.get("score") is not None else "Desconocida")
                     st.write("Términos coincidentes:", ", ".join(item.get("sharedTerms", [])) or "Ninguno")
                     st.json(item.get("raw", {}))
