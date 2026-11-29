@@ -6,7 +6,8 @@ import requests
 import streamlit as st
 
 from processing.documents import (DocumentError, extract_pdf, identify_candidate_requirements, render_extraction_report,
-                                  render_internal_scenario_xlsx, render_partial_draft_pdf)
+                                  render_internal_scenario_xlsx, render_partial_draft_pdf,
+                                  render_partial_draft_docx, render_internal_draft_zip)
 
 
 BASE_URL = os.environ.get("N8N_BASE_URL", "http://n8n:5678/webhook/v1").rstrip("/")
@@ -97,6 +98,11 @@ with radar_tab:
             st.json(st.session_state.draft)
             st.download_button("Descargar borrador parcial PDF", render_partial_draft_pdf(st.session_state.draft),
                                file_name="borrador_parcial_interno.pdf", mime="application/pdf")
+            st.download_button("Descargar borrador parcial DOCX", render_partial_draft_docx(st.session_state.draft),
+                               file_name="borrador_parcial_interno.docx",
+                               mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+            st.download_button("Descargar paquete interno ZIP", render_internal_draft_zip(st.session_state.draft),
+                               file_name="borrador_parcial_interno.zip", mime="application/zip")
     if st.button("Comparar con inventario"):
         with st.spinner("Consultando SECOP y calculando afinidad…"):
             data = call("GET", "/afinidad")

@@ -18,6 +18,14 @@ class DocumentError(ValueError):
     pass
 
 
+def _clean_text(value):
+    text = str(value)
+    return "".join(character for character in text if character in "\t\n\r"
+                   or 0x20 <= ord(character) <= 0xD7FF
+                   or 0xE000 <= ord(character) <= 0xFFFD
+                   or 0x10000 <= ord(character) <= 0x10FFFF)
+
+
 def extract_pdf(content: bytes) -> dict:
     if not content or len(content) > MAX_PDF_BYTES:
         raise DocumentError("El PDF está vacío o supera 10 MB")
@@ -47,7 +55,7 @@ def render_extraction_report(extraction: dict) -> bytes:
     for page in extraction["pages"]:
         story.append(Spacer(1, 12))
         story.append(Paragraph(f"Página {page['page']}", styles["Heading2"]))
-        story.append(Paragraph(escape(page["text"] or "Sin texto extraíble").replace("\n", "<br/>"), styles["BodyText"]))
+        story.append(Paragraph(escape(_clean_text(page["text"] or "Sin texto extraíble")).replace("\n", "<br/>"), styles["BodyText"]))
     SimpleDocTemplate(output, pagesize=A4).build(story)
     return output.getvalue()
 
@@ -83,7 +91,7 @@ def render_partial_draft_pdf(draft: dict) -> bytes:
     output = BytesIO()
     styles = getSampleStyleSheet()
     def safe(value):
-        return escape(str(value if value is not None else "No informado"))
+        return escape(_clean_text(value if value is not None else "No informado"))
 
     story = [Paragraph("SECOP Intelligence · borrador parcial interno", styles["Title"]),
              Paragraph("Requiere revisión humana. La habilitación y la viabilidad están por verificar.", styles["Normal"]),
@@ -125,3 +133,70 @@ def identify_candidate_requirements(extraction: dict) -> dict:
                             "warning": "Coincidencias orientativas; revisar el documento completo."}
     return {"candidates": candidates, "truncated": False,
             "warning": "Coincidencias orientativas; revisar el documento completo."}
+
+
+def render_partial_draft_docx(draft: dict) -> bytes:
+    """Create a minimal editable DOCX containing only the internal partial draft."""
+    import xml.etree.ElementTree as ET
+    from zipfile import ZIP_DEFLATED, ZipFile
+
+    namespace = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    ET.register_namespace("w", namespace)
+    document = ET.Element(f"{{{namespace}}}document")
+    body = ET.SubElement(document, f"{{{namespace}}}body")
+    budget = draft.get("budgetCop")
+    lines = ["SECOP Intelligence — borrador parcial interno",
+             "Requiere revisión. La habilitación y la viabilidad están por verificar.",
+             f"Proceso: {draft.get('processId') or 'No informado'}",
+             f"Título: {draft.get('title') or 'No informado'}",
+             f"Entidad: {draft.get('entity') or 'No informada'}",
+             f"Presupuesto COP: {budget if budget is not None else 'No informado'}",
+             "Información pendiente"]
+    lines.extend(draft.get("missingFields", []))
+    evidence = draft.get("evidence", {})
+    lines.extend([f"Fuente: {evidence.get('source') or 'No informada'}",
+                  f"Consultado: {evidence.get('retrievedAt') or 'No informado'}",
+                  f"SHA-256 del registro: {evidence.get('rawSha256') or 'No informado'}"])
+    if draft.get("syntheticCompany"):
+        lines.append("La información empresarial utilizada es ficticia.")
+    for line in lines:
+        paragraph = ET.SubElement(body, f"{{{namespace}}}p")
+        run = ET.SubElement(paragraph, f"{{{namespace}}}r")
+        text = ET.SubElement(run, f"{{{namespace}}}t")
+        text.text = _clean_text(line)
+    ET.SubElement(body, f"{{{namespace}}}sectPr")
+    content_types = ('<?xml version="1.0" encoding="UTF-8"?>'
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+        '</Types>')
+    relationships = ('<?xml version="1.0" encoding="UTF-8"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
+        '</Relationships>')
+    output = BytesIO()
+    with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml", content_types)
+        archive.writestr("_rels/.rels", relationships)
+        archive.writestr("word/document.xml", ET.tostring(document, encoding="utf-8", xml_declaration=True))
+    return output.getvalue()
+
+
+def render_internal_draft_zip(draft: dict) -> bytes:
+    """Package internal-only partial artifacts with a checksum manifest."""
+    import json
+    from zipfile import ZIP_DEFLATED, ZipFile
+
+    files = {"interno/borrador_parcial.pdf": render_partial_draft_pdf(draft),
+             "interno/borrador_parcial.docx": render_partial_draft_docx(draft),
+             "interno/evidencia.json": json.dumps(draft.get("evidence", {}), ensure_ascii=False,
+                                                   sort_keys=True, indent=2).encode("utf-8")}
+    manifest = {"status": "borrador_parcial_interno", "processId": draft.get("processId"),
+                "files": [{"path": name, "sha256": sha256(content).hexdigest()} for name, content in files.items()]}
+    output = BytesIO()
+    with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+        archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"))
+    return output.getvalue()
