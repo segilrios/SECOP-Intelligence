@@ -1,11 +1,13 @@
 """Bounded, resumable SECOP page downloader. It is not scheduled by default."""
 from datetime import date, datetime, timezone
+from email.utils import parsedate_to_datetime
 import fcntl
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import random
+import stat
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -34,6 +36,17 @@ def fetch_page(dataset, start, end, offset, limit):
     if not isinstance(rows, list):
         raise DownloadError("Respuesta de SECOP inesperada")
     return rows
+
+
+def _read_file(path: Path) -> bytes:
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(descriptor, "rb") as handle:
+            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                raise DownloadError("La ruta no es un archivo regular")
+            return handle.read()
+    except OSError:
+        raise DownloadError("No se puede leer un archivo seguro") from None
 
 
 def _atomic_write(path: Path, data: bytes):
@@ -70,7 +83,11 @@ def _fetch_with_retry(fetch, args, *, sleep, jitter, max_attempts):
             try:
                 requested_delay = float(retry_after)
             except ValueError:
-                requested_delay = 0
+                try:
+                    retry_time = parsedate_to_datetime(retry_after)
+                    requested_delay = (retry_time - datetime.now(timezone.utc)).total_seconds()
+                except (TypeError, ValueError, OverflowError):
+                    requested_delay = 0
             last_error = error
         except (URLError, TimeoutError) as error:
             requested_delay = 0
@@ -105,7 +122,14 @@ def download_window(directory: Path, dataset: str, start: str, end: str, *, page
     lock = directory / f"{key}.lock"
     if checkpoint.is_symlink() or lock.is_symlink():
         raise DownloadError("Rutas simbólicas no permitidas")
-    with lock.open("a+") as lock_file:
+    try:
+        lock_descriptor = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    except OSError:
+        raise DownloadError("No se puede abrir el bloqueo de forma segura") from None
+    if not stat.S_ISREG(os.fstat(lock_descriptor).st_mode):
+        os.close(lock_descriptor)
+        raise DownloadError("El bloqueo no es un archivo regular")
+    with os.fdopen(lock_descriptor, "a+") as lock_file:
         try:
             fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -113,7 +137,7 @@ def download_window(directory: Path, dataset: str, start: str, end: str, *, page
         state = {"dataset": dataset, "start": start, "end": end, "offset": 0, "complete": False}
         if checkpoint.exists():
             try:
-                saved = json.loads(checkpoint.read_text(encoding="utf-8"))
+                saved = json.loads(_read_file(checkpoint))
                 if any(saved.get(field) != state[field] for field in ("dataset", "start", "end")):
                     raise ValueError("checkpoint incompatible")
                 if not isinstance(saved.get("offset"), int) or saved["offset"] < 0 or not isinstance(saved.get("complete"), bool):
@@ -137,7 +161,7 @@ def download_window(directory: Path, dataset: str, start: str, end: str, *, page
             manifest_path = directory / f"{stem}.manifest.json"
             if not raw_path.exists():
                 _atomic_write(raw_path, raw)
-            elif raw_path.is_symlink() or sha256(raw_path.read_bytes()).hexdigest() != digest:
+            elif raw_path.is_symlink() or sha256(_read_file(raw_path)).hexdigest() != digest:
                 raise DownloadError("El lote existente no coincide con su hash")
             manifest = {"dataset": dataset, "start": start, "endExclusive": end, "offset": offset,
                         "limit": page_size, "count": len(rows), "sha256": digest, "file": raw_path.name,

@@ -84,3 +84,28 @@ def test_second_runner_is_rejected_while_window_is_locked(tmp_path):
         fcntl.flock(handle, fcntl.LOCK_EX)
         with pytest.raises(DownloadError, match="activa"):
             download_window(tmp_path, "p6dx-8zbt", "2025-01-01", "2025-02-01", fetch=lambda *args: [])
+
+
+def test_retry_after_http_date_and_delay_cap(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    from email.utils import format_datetime
+    delays = []
+    calls = []
+    future = format_datetime(datetime.now(timezone.utc) + timedelta(seconds=120), usegmt=True)
+    def fetch(*args):
+        calls.append(args)
+        if len(calls) == 1:
+            raise HTTPError("https://www.datos.gov.co", 429, "limited", {"Retry-After": future}, None)
+        return []
+    download_window(tmp_path, "p6dx-8zbt", "2025-01-01", "2025-02-01", fetch=fetch,
+                    sleep=delays.append, jitter=lambda delay: 0)
+    assert delays == [60]
+
+
+def test_checkpoint_and_lock_symlinks_are_rejected(tmp_path):
+    outside = tmp_path / "elsewhere"
+    outside.write_text("{}")
+    lock = tmp_path / "p6dx-8zbt_2025-01-01_2025-02-01.lock"
+    lock.symlink_to(outside)
+    with pytest.raises(DownloadError, match="simbólicas"):
+        download_window(tmp_path, "p6dx-8zbt", "2025-01-01", "2025-02-01", fetch=lambda *args: [])
