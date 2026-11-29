@@ -5,7 +5,7 @@ from uuid import uuid4
 import requests
 import streamlit as st
 
-from processing.documents import (DocumentError, extract_pdf, render_extraction_report,
+from processing.documents import (DocumentError, extract_pdf, identify_candidate_requirements, render_extraction_report,
                                   render_internal_scenario_xlsx, render_partial_draft_pdf)
 
 
@@ -204,5 +204,12 @@ with documents_tab:
             for page in extraction["pages"]:
                 with st.expander(f"Página {page['page']}"):
                     st.text(page["text"] or "Sin texto extraíble")
+            if st.button("Buscar posibles requisitos"):
+                candidates = identify_candidate_requirements(extraction)
+                st.warning(candidates["warning"])
+                if candidates["candidates"]:
+                    st.dataframe(candidates["candidates"], hide_index=True, use_container_width=True)
+                else:
+                    st.info("No se encontraron coincidencias con las reglas disponibles.")
             st.download_button("Descargar informe PDF", render_extraction_report(extraction),
                                file_name="informe_extraccion.pdf", mime="application/pdf")

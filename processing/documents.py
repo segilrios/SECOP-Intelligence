@@ -104,3 +104,24 @@ def render_partial_draft_pdf(draft: dict) -> bytes:
         story.append(Paragraph("La información empresarial utilizada es ficticia.", styles["BodyText"]))
     SimpleDocTemplate(output, pagesize=A4).build(story)
     return output.getvalue()
+
+
+def identify_candidate_requirements(extraction: dict) -> dict:
+    """Find review candidates with page citations using conservative text rules."""
+    import re
+    import unicodedata
+
+    markers = re.compile(r"\b(debera|deberan|debe|deben|obligatorio|obligatoria|requisito|garantia|plazo)\b")
+    candidates = []
+    for page in extraction.get("pages", []):
+        for fragment in re.split(r"(?<=[.!?])\s+|\n+", page.get("text", "")):
+            fragment = " ".join(fragment.split())
+            normalized = unicodedata.normalize("NFKD", fragment.lower())
+            normalized = "".join(char for char in normalized if not unicodedata.combining(char))
+            if markers.search(normalized):
+                candidates.append({"page": page["page"], "fragment": fragment[:600], "status": "por_revisar"})
+                if len(candidates) >= 100:
+                    return {"candidates": candidates, "truncated": True,
+                            "warning": "Coincidencias orientativas; revisar el documento completo."}
+    return {"candidates": candidates, "truncated": False,
+            "warning": "Coincidencias orientativas; revisar el documento completo."}
