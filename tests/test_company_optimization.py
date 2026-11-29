@@ -106,3 +106,25 @@ def test_company_does_not_follow_symlink(tmp_path):
     link.symlink_to(FIXTURE.resolve())
     with pytest.raises(CompanyError):
         read_company(link)
+
+
+def test_company_rejects_values_that_database_would_round_or_overflow(tmp_path):
+    source = tmp_path / "bad.csv"
+    text = FIXTURE.read_text(encoding="utf-8")
+    source.write_text(text.replace("10,100000", "10.00001,100000"), encoding="utf-8")
+    with pytest.raises(CompanyError, match="decimales"):
+        read_company(source)
+    source.write_text(text.replace("10,100000", "10000000000000000,100000"), encoding="utf-8")
+    with pytest.raises(CompanyError, match="rango"):
+        read_company(source)
+    source.write_text(text.replace("2026-01-02,-100000", "2026-01-02,-100000.001"), encoding="utf-8")
+    with pytest.raises(CompanyError, match="decimales"):
+        read_company(source)
+
+
+def test_company_rejects_extreme_exponents(tmp_path):
+    source = tmp_path / "bad.csv"
+    text = FIXTURE.read_text(encoding="utf-8")
+    source.write_text(text.replace("10,100000", "1e999999999,100000"), encoding="utf-8")
+    with pytest.raises(CompanyError, match="rango"):
+        read_company(source)

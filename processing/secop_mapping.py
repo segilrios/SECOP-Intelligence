@@ -24,7 +24,7 @@ def _money(value):
         number = Decimal(str(value))
     except InvalidOperation:
         return None
-    if not number.is_finite() or number < 0 or number >= Decimal("1e18"):
+    if not number.is_finite() or number < 0 or number > Decimal("999999999999999999.99"):
         return None
     return number
 

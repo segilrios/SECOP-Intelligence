@@ -47,13 +47,22 @@ def _rows(reader):
         raise CompanyError("El CSV contiene comillas o separadores inválidos") from None
 
 
-def _number(value, field, line, *, allow_negative=False):
+def _number(value, field, line, *, allow_negative=False, decimal_places=4):
     try:
         number = Decimal(value)
     except (InvalidOperation, TypeError):
         raise CompanyError(f"Línea {line}: {field} debe ser un número decimal") from None
     if not number.is_finite() or (number < 0 and not allow_negative):
         raise CompanyError(f"Línea {line}: {field} no es válido")
+    bound = Decimal("1e16") if decimal_places == 4 else Decimal("1e18")
+    if number.copy_abs() >= bound:
+        raise CompanyError(f"Línea {line}: {field} supera el rango admitido")
+    try:
+        rounded = number.quantize(Decimal(1).scaleb(-decimal_places))
+    except InvalidOperation:
+        raise CompanyError(f"Línea {line}: {field} tiene demasiados decimales") from None
+    if rounded != number:
+        raise CompanyError(f"Línea {line}: {field} tiene demasiados decimales")
     return number
 
 
@@ -171,7 +180,7 @@ def read_company(path: Path, mapping: dict | None = None) -> dict:
             if opening_count > 1:
                 raise CompanyError("Hay más de un saldo inicial")
             cash.append({"id": identifier, "description": description, "date": event_date,
-                "amountCop": str(_number(row.get("monto_cop"), "monto", line, allow_negative=True)),
+                "amountCop": str(_number(row.get("monto_cop"), "monto", line, allow_negative=True, decimal_places=2)),
                 "kind": kind})
         else:
             raise CompanyError(f"Línea {line}: tipo de fila desconocido")
