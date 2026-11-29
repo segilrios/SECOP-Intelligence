@@ -91,8 +91,8 @@ def opportunities(limit: int = 20, x_internal_token: str | None = Header(default
 @app.get("/v1/empresa-demo")
 def demo_company(x_internal_token: str | None = Header(default=None)):
     snapshot = company(x_internal_token)
-    if not snapshot["synthetic"]:
-        raise HTTPException(status_code=403, detail="Solo se permite contexto ficticio para el modelo")
+    if not snapshot["synthetic"] or snapshot["sha256"] != "dcc8e677bae44023d2485944e0c378925cb1d6162e7522ae6e99e0555f399d43":
+        raise HTTPException(status_code=403, detail="Solo se permite el fixture ficticio verificado para el modelo")
     return snapshot
 
 

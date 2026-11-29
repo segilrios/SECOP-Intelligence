@@ -82,3 +82,16 @@ def test_document_api_rejects_bad_data_and_extracts_pages(monkeypatch):
     response = client.post("/v1/documentos/extraer", headers=headers, json={"contentBase64": encoded})
     assert response.status_code == 200
     assert "Requisito de prueba" in response.json()["pages"][0]["text"]
+
+
+def test_model_context_accepts_only_known_synthetic_fixture(monkeypatch, tmp_path):
+    fixture = Path(__file__).parent / "fixtures" / "empresa_fixture.csv"
+    target = tmp_path / "empresa_dummy.csv"
+    target.write_bytes(fixture.read_bytes())
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "test-token")
+    monkeypatch.setenv("COMPANY_DIR", str(tmp_path))
+    monkeypatch.setenv("COMPANY_FILE", "empresa_dummy.csv")
+    headers = {"X-Internal-Token": "test-token"}
+    assert client.get("/v1/empresa-demo", headers=headers).status_code == 200
+    target.write_bytes(fixture.read_bytes().replace(b"SKU001", b"SKU100"))
+    assert client.get("/v1/empresa-demo", headers=headers).status_code == 403
