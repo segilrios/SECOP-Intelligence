@@ -126,7 +126,7 @@ with company_tab:
         if data:
             if data.get("synthetic"):
                 st.warning("Datos ficticios para pruebas")
-            st.caption(f"Versión SHA-256: {data.get('sha256', '')}")
+            st.caption(f"Archivo SHA-256: {data.get('sha256', '')} · Mapeo SHA-256: {data.get('mappingHash', '')}")
             st.subheader("Inventario")
             st.dataframe(data.get("inventory", []), hide_index=True, use_container_width=True)
             st.subheader("Caja")

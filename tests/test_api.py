@@ -159,3 +159,47 @@ def test_draft_uses_backend_source_and_rejects_unknown_ids(monkeypatch, tmp_path
     assert response.json()["evidence"]["raw"]["id_del_proceso"] == "a"
     assert response.json()["status"] == "partial"
     assert client.post("/v1/borrador", headers=headers, json={"processId": "missing"}).status_code == 404
+
+
+def test_real_csv_uses_explicit_local_mapping(monkeypatch, tmp_path):
+    import json
+    mapping = json.loads((Path(__file__).parents[1] / "config" / "company_mapping.example.json").read_text())
+    mapping["delimiter"] = ";"
+    mapping["row_type_column"] = "clase"
+    mapping_path = tmp_path / "mapping.json"
+    mapping_path.write_text(json.dumps(mapping), encoding="utf-8")
+    fixture = Path(__file__).parent / "fixtures" / "empresa_fixture.csv"
+    (tmp_path / "empresa.csv").write_text(fixture.read_text(encoding="utf-8").replace("tipo,", "clase,").replace(",", ";"), encoding="utf-8")
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "test-token")
+    monkeypatch.setenv("COMPANY_DIR", str(tmp_path))
+    monkeypatch.setenv("COMPANY_FILE", "empresa.csv")
+    monkeypatch.setenv("COMPANY_MAPPING_FILE", str(mapping_path))
+    response = client.get("/v1/empresa", headers={"X-Internal-Token": "test-token"})
+    assert response.status_code == 200
+    assert response.json()["mapping"] == "configurado"
+    assert response.json()["cashBalanceCop"] == "900000"
+    assert len(response.json()["mappingHash"]) == 64
+
+
+def test_invalid_mapping_does_not_quarantine_company(monkeypatch, tmp_path):
+    import os
+    company_dir = tmp_path / "company"
+    rejected = tmp_path / "rejected"
+    company_dir.mkdir()
+    rejected.mkdir()
+    fixture = Path(__file__).parent / "fixtures" / "empresa_fixture.csv"
+    source = company_dir / "empresa.csv"
+    source.write_bytes(fixture.read_bytes())
+    os.utime(source, (1000000000, 1000000000))
+    mapping = tmp_path / "mapping.json"
+    mapping.write_text('{"delimiter": "invalid"}', encoding="utf-8")
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "test-token")
+    monkeypatch.setenv("COMPANY_DIR", str(company_dir))
+    monkeypatch.setenv("COMPANY_FILE", "empresa.csv")
+    monkeypatch.setenv("COMPANY_MAPPING_FILE", str(mapping))
+    monkeypatch.setenv("INGEST_DATABASE_URL", "postgresql://invalid")
+    monkeypatch.setenv("REJECTED_DIR", str(rejected))
+    response = client.post("/v1/empresa/sincronizar", headers={"X-Internal-Token": "test-token"})
+    assert response.status_code == 503
+    assert not list(rejected.iterdir())
+    assert source.read_bytes() == fixture.read_bytes()

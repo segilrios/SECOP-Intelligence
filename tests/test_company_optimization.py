@@ -67,3 +67,35 @@ def test_company_rejects_duplicate_or_extra_columns(tmp_path):
     source.write_text("\n".join(lines), encoding="utf-8")
     with pytest.raises(CompanyError, match="número de columnas"):
         read_company(source)
+
+
+def test_explicit_mapping_changes_headers_and_tracks_mapping_hash(tmp_path):
+    import json
+    mapping = json.loads((Path(__file__).parents[1] / "config" / "company_mapping.example.json").read_text())
+    mapping["delimiter"] = ";"
+    mapping["row_type_column"] = "clase"
+    source = tmp_path / "mapped.csv"
+    original = FIXTURE.read_text(encoding="utf-8").replace("tipo,", "clase,").replace(",", ";")
+    source.write_text(original, encoding="utf-8")
+    result = read_company(source, mapping)
+    assert result["cashBalanceCop"] == "900000"
+    assert len(result["inventory"]) == 2
+    assert result["mapping"] == "configurado"
+    assert result["mappingHash"] != read_company(FIXTURE)["mappingHash"]
+    assert source.read_text(encoding="utf-8") == original
+
+
+def test_mapping_rejects_ambiguous_row_kinds(tmp_path):
+    import json
+    mapping = json.loads((Path(__file__).parents[1] / "config" / "company_mapping.example.json").read_text())
+    mapping["cash_type_mapping"] = {"entrada": "real", "salida": "real"}
+    with pytest.raises(CompanyError, match="ambiguo"):
+        read_company(FIXTURE, mapping)
+
+
+def test_company_rejects_unterminated_quote(tmp_path):
+    source = tmp_path / "bad.csv"
+    text = FIXTURE.read_text(encoding="utf-8")
+    source.write_text(text + 'real,ID,"sin cierre', encoding="utf-8")
+    with pytest.raises(CompanyError, match="comillas"):
+        read_company(source)

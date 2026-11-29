@@ -1,5 +1,6 @@
 """Internal deterministic processing API, accessed through n8n."""
 import hmac
+import json
 import os
 import time
 from pathlib import Path
@@ -8,7 +9,7 @@ from uuid import UUID, uuid4
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from processing.company import CompanyError, read_company
+from processing.company import CompanyError, MappingError, read_company
 from processing.optimization import evaluate_scenario
 from processing.secop import SecopError, latest_processes
 
@@ -48,8 +49,21 @@ def company(x_internal_token: str | None = Header(default=None)):
     filename = os.environ.get("COMPANY_FILE", "empresa.csv")
     if filename not in {"empresa.csv", "empresa_dummy.csv"}:
         raise HTTPException(status_code=400, detail="Nombre de CSV no permitido")
+    mapping = None
+    mapping_path = Path(os.environ.get("COMPANY_MAPPING_FILE", "/config/company_mapping.json"))
+    if filename == "empresa.csv" and (mapping_path.exists() or mapping_path.is_symlink()):
+        try:
+            if mapping_path.is_symlink() or not mapping_path.is_file():
+                raise ValueError("Archivo de mapeo inválido")
+            mapping = json.loads(mapping_path.read_text(encoding="utf-8"))
+            if not isinstance(mapping, dict):
+                raise ValueError("El mapeo debe ser un objeto JSON")
+        except (OSError, ValueError):
+            raise HTTPException(status_code=503, detail="No fue posible leer el mapeo empresarial") from None
     try:
-        snapshot = read_company(root / filename)
+        snapshot = read_company(root / filename, mapping)
+    except MappingError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
     except CompanyError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     snapshot["synthetic"] = filename == "empresa_dummy.csv"
@@ -215,6 +229,7 @@ def affinity(x_internal_token: str | None = Header(default=None)):
         raise HTTPException(status_code=422, detail=str(exc)) from None
     result.update({"source": recent["source"], "retrievedAt": recent["retrievedAt"],
                    "filters": recent["filters"], "companySha256": snapshot["sha256"],
+                   "companyMappingHash": snapshot["mappingHash"],
                    "synthetic": snapshot["synthetic"]})
     return result
 

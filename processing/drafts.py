@@ -24,6 +24,7 @@ def partial_draft(opportunity, company_snapshot, source_result):
             "sourceUrl": opportunity.get("sourceUrl"), "eligibility": "por_verificar",
             "prediction": {"probability": None, "reason": "No hay un modelo validado"},
             "missingFields": missing, "companyVersion": company_snapshot["sha256"],
+            "companyMappingHash": company_snapshot.get("mappingHash"),
             "syntheticCompany": company_snapshot.get("synthetic", False),
             "evidence": {"source": source_result["source"], "retrievedAt": source_result["retrievedAt"],
                          "filters": source_result["filters"], "recordId": process_id,

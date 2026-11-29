@@ -24,5 +24,10 @@
     "amount_signed_cop": "monto_cop",
     "kind": "tipo"
   },
-  "currency": "COP"
+  "currency": "COP",
+  "cash_type_mapping": {
+    "real": "real",
+    "proyectado": "proyectado",
+    "saldo_inicial": "saldo_inicial"
+  }
 }

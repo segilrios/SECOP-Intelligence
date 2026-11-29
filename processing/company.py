@@ -2,6 +2,7 @@
 import csv
 import hashlib
 import io
+import json
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -9,6 +10,17 @@ from pathlib import Path
 
 class CompanyError(ValueError):
     pass
+
+
+class MappingError(CompanyError):
+    pass
+
+
+def _rows(reader):
+    try:
+        yield from reader
+    except csv.Error:
+        raise CompanyError("El CSV contiene comillas o separadores inválidos") from None
 
 
 def _number(value, field, line, *, allow_negative=False):
@@ -21,8 +33,66 @@ def _number(value, field, line, *, allow_negative=False):
     return number
 
 
-def read_company(path: Path) -> dict:
-    """Parse the explicitly documented demo mapping; real mapping needs review."""
+def _normalize_mapping(text, mapping):
+    """Convert explicitly mapped source columns to the built-in canonical schema."""
+    if not isinstance(mapping, dict):
+        raise MappingError("El mapeo debe ser un objeto JSON")
+    delimiter = mapping.get("delimiter", ",")
+    if delimiter not in {",", ";", "|", "\t"}:
+        raise MappingError("Delimitador de CSV no admitido")
+    if mapping.get("encoding", "utf-8-sig") not in {"utf-8", "utf-8-sig"}:
+        raise MappingError("La codificación del mapeo debe ser UTF-8")
+    row_type = mapping.get("row_type_column")
+    inventory_kind = mapping.get("inventory_type")
+    inventory_map = mapping.get("inventory_mapping")
+    cash_map = mapping.get("cash_mapping")
+    cash_kinds = mapping.get("cash_type_mapping", {"real": "real", "proyectado": "proyectado", "saldo_inicial": "saldo_inicial"})
+    inventory_fields = {"sku": "id", "description": "descripcion", "unit": "unidad",
+                        "qty_available": "cantidad", "unit_cost_cop": "costo_unitario_cop", "as_of": "fecha"}
+    cash_fields = {"event_id": "id", "description": "descripcion", "event_date": "fecha", "amount_signed_cop": "monto_cop"}
+    if (not isinstance(row_type, str) or not row_type or not isinstance(inventory_kind, str) or not inventory_kind
+            or not isinstance(inventory_map, dict) or not isinstance(cash_map, dict) or not isinstance(cash_kinds, dict)
+            or any(not isinstance(key, str) or not key or not isinstance(value, str) for key, value in cash_kinds.items())
+            or set(cash_kinds.values()) - {"real", "proyectado", "saldo_inicial"}
+            or len(set(cash_kinds.values())) != len(cash_kinds) or inventory_kind in cash_kinds
+            or any(not isinstance(inventory_map.get(key), str) or not inventory_map[key] for key in inventory_fields)
+            or any(not isinstance(cash_map.get(key), str) or not cash_map[key] for key in cash_fields)):
+        raise MappingError("El mapeo de columnas o tipos está incompleto o es ambiguo")
+    for source_map, fields in ((inventory_map, inventory_fields), (cash_map, cash_fields)):
+        columns = [source_map[key] for key in fields]
+        if len(columns) != len(set(columns)) or row_type in columns:
+            raise MappingError("El mapeo reutiliza columnas de forma ambigua")
+    source = csv.DictReader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True)
+    try:
+        source_fields = source.fieldnames
+    except csv.Error:
+        raise CompanyError("El encabezado del CSV es inválido") from None
+    if not source_fields or len(source_fields) != len(set(source_fields)) or row_type not in source_fields:
+        raise CompanyError("Las columnas del CSV son ambiguas o no contienen el tipo de fila")
+    output = io.StringIO(newline="")
+    fieldnames = ["tipo", "id", "descripcion", "unidad", "cantidad", "costo_unitario_cop", "fecha", "monto_cop"]
+    writer = csv.DictWriter(output, fieldnames=fieldnames)
+    writer.writeheader()
+    for line, row in enumerate(_rows(source), 2):
+        if None in row or any(value is None for value in row.values()):
+            raise CompanyError(f"Línea {line}: número de columnas incorrecto")
+        kind = (row.get(row_type) or "").strip()
+        if kind == inventory_kind:
+            target_kind, source_map, fields = "inventario", inventory_map, inventory_fields
+        elif kind in cash_kinds:
+            target_kind, source_map, fields = cash_kinds[kind], cash_map, cash_fields
+        else:
+            raise CompanyError(f"Línea {line}: tipo de fila desconocido")
+        if any(source_map[key] not in source.fieldnames for key in fields):
+            raise CompanyError(f"Línea {line}: faltan columnas para el tipo de fila")
+        canonical = {"tipo": target_kind}
+        canonical.update({target: row[source_map[key]] for key, target in fields.items()})
+        writer.writerow(canonical)
+    return output.getvalue()
+
+
+def read_company(path: Path, mapping: dict | None = None) -> dict:
+    """Read a fixed schema or an explicitly supplied mapping, preserving source bytes."""
     if path.is_symlink() or not path.is_file():
         raise CompanyError("No se encuentra un CSV empresarial válido")
     original = path.read_bytes()
@@ -30,16 +100,28 @@ def read_company(path: Path) -> dict:
         text = original.decode("utf-8-sig")
     except UnicodeDecodeError:
         raise CompanyError("El CSV debe estar codificado en UTF-8") from None
-    reader = csv.DictReader(io.StringIO(text, newline=""))
+    mapping_description = mapping if mapping is not None else {"schema": "columnas-v1"}
+    try:
+        mapping_serialized = json.dumps(mapping_description, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    except (TypeError, ValueError):
+        raise CompanyError("El mapeo de columnas no es válido") from None
+    mapping_hash = hashlib.sha256(mapping_serialized.encode("utf-8")).hexdigest()
+    if mapping is not None:
+        text = _normalize_mapping(text, mapping)
+    reader = csv.DictReader(io.StringIO(text, newline=""), strict=True)
     required = {"tipo", "id", "descripcion", "unidad", "cantidad", "costo_unitario_cop", "fecha", "monto_cop"}
-    if not reader.fieldnames or not required.issubset(reader.fieldnames):
+    try:
+        fieldnames = reader.fieldnames
+    except csv.Error:
+        raise CompanyError("El encabezado del CSV es inválido") from None
+    if not fieldnames or not required.issubset(fieldnames):
         raise CompanyError("Las columnas no coinciden con el mapeo de ejemplo; revise el CSV real")
-    if len(set(reader.fieldnames)) != len(reader.fieldnames):
+    if len(set(fieldnames)) != len(fieldnames):
         raise CompanyError("El CSV contiene columnas duplicadas")
     inventory, cash = [], []
     identifiers = set()
     opening_count = 0
-    for line, row in enumerate(reader, 2):
+    for line, row in enumerate(_rows(reader), 2):
         if None in row or any(value is None for value in row.values()):
             raise CompanyError(f"Línea {line}: número de columnas incorrecto")
         kind = (row.get("tipo") or "").strip()
@@ -83,4 +165,4 @@ def read_company(path: Path) -> dict:
                       Decimal(opening["amountCop"]))
     return {"sha256": hashlib.sha256(original).hexdigest(), "inventory": inventory,
             "cashEvents": cash, "cashBalanceCop": str(balance) if balance is not None else None,
-            "mapping": "columnas-v1", "limitations": ["El esquema requiere importes en COP y fechas AAAA-MM-DD"]}
+            "mapping": "configurado" if mapping is not None else "columnas-v1", "mappingHash": mapping_hash, "limitations": ["El esquema requiere importes en COP y fechas AAAA-MM-DD"]}

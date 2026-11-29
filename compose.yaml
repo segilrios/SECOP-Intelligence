@@ -12,6 +12,7 @@ services:
       - ./database/001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
       - ./database/002_confirm_proposal.sql:/docker-entrypoint-initdb.d/002_confirm_proposal.sql:ro
       - ./database/003_roles.sh:/docker-entrypoint-initdb.d/003_roles.sh:ro
+      - ./database/004_company_mapping_version.sql:/docker-entrypoint-initdb.d/004_company_mapping_version.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -29,6 +30,7 @@ services:
       INGEST_DATABASE_URL: ${INGEST_DATABASE_URL:-}
     volumes:
       - ./data/empresa:/data/empresa:ro
+      - ./config:/config:ro
       - ./data/raw/secop/procesos:/data/raw/secop/procesos
       - ./data/rejected:/data/rejected
     restart: unless-stopped
