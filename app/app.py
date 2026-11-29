@@ -107,6 +107,8 @@ with radar_tab:
             st.warning(data.get("warning", ""))
             st.caption(f"Fuente: {data.get('source', '')} · Consulta: {data.get('retrievedAt', '')}")
             st.caption(f"Versión empresarial SHA-256: {data.get('companySha256', '')}")
+            for alert in data.get("alerts", []):
+                st.warning(f"Posible afinidad · {alert.get('title') or alert.get('processId')} · {alert.get('warning')}")
             with st.expander("Filtros de la consulta"):
                 st.json(data.get("filters", {}))
             for item in data.get("items", []):

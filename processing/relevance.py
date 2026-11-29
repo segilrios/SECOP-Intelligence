@@ -52,7 +52,8 @@ def rank_opportunities(opportunities, inventory):
         score = (sum(company_vector[word] * candidate[word] for word in shared) / (company_norm * norm)
                  if company_norm and norm else None)
         ranked.append({"processId": opportunity.get("processId"), "title": opportunity.get("title"),
-                       "entity": opportunity.get("entity"), "sourceUrl": opportunity.get("sourceUrl"),
+                       "entity": opportunity.get("entity"), "budgetCop": opportunity.get("budgetCop"),
+                       "sourceUrl": opportunity.get("sourceUrl"),
                        "sourceStatus": opportunity.get("sourceStatus"), "status": "desconocido",
                        "score": round(score, 4) if score is not None else None,
                        "sharedTerms": shared[:30], "raw": opportunity.get("raw", {})})

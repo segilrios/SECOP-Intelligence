@@ -219,10 +219,13 @@ def extract_document(payload: PdfExtraction, x_internal_token: str | None = Head
 def affinity(x_internal_token: str | None = Header(default=None)):
     authorize(x_internal_token)
     from processing.relevance import rank_opportunities
+    from processing.alerts import build_alert_candidates
     snapshot = company(x_internal_token)
     try:
         recent = latest_processes(20)
         result = rank_opportunities(recent["items"], snapshot["inventory"])
+        threshold = float(os.environ.get("AFFINITY_THRESHOLD", "70")) / 100
+        result["alerts"] = build_alert_candidates(result, snapshot, recent, threshold)
     except SecopError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
     except ValueError as exc:
