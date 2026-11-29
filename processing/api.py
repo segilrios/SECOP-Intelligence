@@ -132,3 +132,60 @@ def sample_secop(x_internal_token: str | None = Header(default=None)):
         return collect_sample(Path(os.environ.get("SECOP_SAMPLE_DIR", "/data/raw/secop/procesos")))
     except (SecopError, ValueError, OSError):
         raise HTTPException(status_code=503, detail="No fue posible guardar la muestra SECOP") from None
+
+
+@app.get("/v1/caja")
+def cash(x_internal_token: str | None = Header(default=None)):
+    authorize(x_internal_token)
+    from processing.cashflow import cash_calendar
+    snapshot = company(x_internal_token)
+    opening = next((event for event in snapshot["cashEvents"] if event["kind"] == "saldo_inicial"), None)
+    events = [event for event in snapshot["cashEvents"] if event["kind"] != "saldo_inicial"]
+    try:
+        params = (opening["amountCop"], opening["date"], events) if opening else (None, None, events)
+        return {"actual": cash_calendar(*params), "projected": cash_calendar(*params, include_projected=True),
+                "sha256": snapshot["sha256"], "synthetic": snapshot["synthetic"]}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+class Scenarios(BaseModel):
+    direct: str
+    indirect: str
+    contingencyRate: str
+    budget: str
+    minMargin: str
+    cash: str | None = None
+    strategy: str = "equilibrado"
+    count: int = 20
+    risk: str | None = None
+    priceCompetitiveness: bool = False
+
+
+@app.post("/v1/escenarios")
+def scenarios(payload: Scenarios, x_internal_token: str | None = Header(default=None)):
+    authorize(x_internal_token)
+    from processing.scenarios import generate_scenarios
+    try:
+        return generate_scenarios(payload.direct, payload.indirect, payload.contingencyRate,
+                                  payload.budget, payload.minMargin, payload.cash,
+                                  strategy=payload.strategy, count=payload.count, risk=payload.risk,
+                                  price_competitiveness=payload.priceCompetitiveness)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+class PdfExtraction(BaseModel):
+    contentBase64: str = Field(min_length=1, max_length=14000000)
+
+
+@app.post("/v1/documentos/extraer")
+def extract_document(payload: PdfExtraction, x_internal_token: str | None = Header(default=None)):
+    authorize(x_internal_token)
+    import base64
+    import binascii
+    from processing.documents import DocumentError, extract_pdf
+    try:
+        return extract_pdf(base64.b64decode(payload.contentBase64, validate=True))
+    except (binascii.Error, DocumentError):
+        raise HTTPException(status_code=422, detail="No fue posible leer el PDF") from None

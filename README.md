@@ -10,13 +10,13 @@ El daemon Docker no es accesible para el usuario actual. La configuración de Co
 
 ### Comprobaciones locales
 
-Con Python 3.12 y dependencias instaladas en `.venv`, ejecutar `.venv/bin/python -m pytest -q` y `.venv/bin/python -m py_compile app/app.py processing/*.py`. Para validar Compose sin contraseñas reales, ejecutar `POSTGRES_PASSWORD=example N8N_ENCRYPTION_KEY=example INTERNAL_WEBHOOK_TOKEN=example docker compose config --quiet`.
+Crear un entorno con `python3.12 -m venv .venv`, instalar `-r app/requirements.txt -r processing/requirements.txt pytest==8.3.5 httpx==0.28.1` con `.venv/bin/pip install` y ejecutar `.venv/bin/python -m pytest -q` y `.venv/bin/python -m py_compile app/app.py processing/*.py`. Para validar Compose sin contraseñas reales, ejecutar `POSTGRES_PASSWORD=example N8N_ENCRYPTION_KEY=example INTERNAL_WEBHOOK_TOKEN=example docker compose config --quiet`.
 
 ### Preparación del stack
 
 1. Copiar `.env.example` a `.env` y configurar contraseñas únicas, clave de cifrado y token interno. El archivo `.env` está excluido de Git.
 2. Para el ejemplo sintético, establecer `COMPANY_FILE=empresa_dummy.csv`. La opción `empresa.csv` exige revisar la estructura real antes de configurar `COMPANY_MAPPING_APPROVED=true`.
-3. Con Docker autorizado, ejecutar `docker compose up -d --build`, abrir `http://localhost:5678` y crear el usuario administrador local de n8n. Importar y activar `n8n/workflow.json` y los workflows `empresa.json`, `escenario.json` y `oportunidades.json` desde `n8n/workflows/`. Verificar cada ruta antes de usar el sistema.
+3. Con Docker autorizado, ejecutar `docker compose up -d --build`, abrir `http://localhost:5678` y crear el usuario administrador local de n8n. Importar y activar `n8n/workflow.json` y los workflows `empresa.json`, `caja.json`, `escenario.json`, `escenarios.json` y `oportunidades.json` desde `n8n/workflows/`. Verificar cada ruta antes de usar el sistema.
 4. Abrir `https://localhost:8443`. Caddy emite una CA local, que debe instalarse como confiable en el cliente para validar HTTPS.
 5. La sincronización automática necesita una cuenta PostgreSQL de ingesta con permisos mínimos y `INGEST_DATABASE_URL`. No activar `sincronizar_empresa.json` antes de validar transacciones, permisos y recuperación. La función de confirmación necesita una identidad autenticada, rol de aprobación independiente y pruebas de concurrencia.
 

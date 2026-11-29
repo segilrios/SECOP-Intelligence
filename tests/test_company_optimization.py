@@ -39,3 +39,11 @@ def test_profit_and_liquidity():
 
 def test_unknown_liquidity_is_not_feasible():
     assert not evaluate_scenario("100", "0", "0", "200", ".1")["feasible"]
+
+
+def test_company_rejects_events_before_opening_balance(tmp_path):
+    content = FIXTURE.read_text(encoding="utf-8").replace("2026-01-02,-100000", "2025-12-31,-100000")
+    source = tmp_path / "company.csv"
+    source.write_text(content, encoding="utf-8")
+    with pytest.raises(CompanyError, match="anteriores"):
+        read_company(source)

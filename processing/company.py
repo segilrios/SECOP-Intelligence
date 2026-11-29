@@ -72,6 +72,8 @@ def read_company(path: Path) -> dict:
     balance = None
     if opening_count:
         opening = next(event for event in cash if event["kind"] == "saldo_inicial")
+        if any(event["date"] < opening["date"] for event in cash):
+            raise CompanyError("Hay movimientos anteriores al saldo inicial")
         balance = sum((Decimal(event["amountCop"]) for event in cash
                        if event["kind"] == "real" and event["date"] >= opening["date"]),
                       Decimal(opening["amountCop"]))

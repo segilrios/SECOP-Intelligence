@@ -90,6 +90,15 @@ with company_tab:
             st.dataframe(data.get("cashEvents", []), hide_index=True, use_container_width=True)
             for limitation in data.get("limitations", []):
                 st.info(limitation)
+    if st.button("Consultar calendario de caja"):
+        data = call("GET", "/caja")
+        if data:
+            if data.get("synthetic"):
+                st.warning("Datos ficticios para pruebas")
+            st.subheader("Movimientos reales")
+            st.json(data.get("actual", {}))
+            st.subheader("Escenario con proyecciones")
+            st.json(data.get("projected", {}))
 with scenario_tab:
     st.write("Simulación simplificada de costos y liquidez")
     with st.form("scenario"):
@@ -110,6 +119,31 @@ with scenario_tab:
             st.download_button("Descargar escenario interno XLSX", render_internal_scenario_xlsx(result),
                                file_name="escenario_interno.xlsx",
                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+    st.subheader("Comparar precios")
+    st.caption("La competitividad por precio es un supuesto que debe estar respaldado por las reglas del proceso.")
+    with st.form("scenarios"):
+        comparison_direct = st.number_input("Costos directos para comparación COP", min_value=0, value=1000000, step=10000)
+        comparison_indirect = st.number_input("Costos indirectos para comparación COP", min_value=0, value=100000, step=10000)
+        comparison_budget = st.number_input("Presupuesto máximo COP", min_value=1, value=1600000, step=10000)
+        comparison_cash_known = st.checkbox("Conozco la caja para comparar")
+        comparison_cash = st.number_input("Caja para comparación COP", min_value=0, value=2000000, step=10000)
+        comparison_strategy = st.selectbox("Estrategia", ["equilibrado", "rentabilidad", "competitividad"])
+        price_criterion = st.checkbox("El proceso permite comparar competitividad por precio")
+        risk_known = st.checkbox("Tengo una valoración de riesgo")
+        risk = st.number_input("Riesgo asumido entre 0 y 1", min_value=0.0, max_value=1.0, value=0.5, step=0.1)
+        compare = st.form_submit_button("Comparar escenarios")
+    if compare:
+        data = call("POST", "/escenarios", json={"direct": str(comparison_direct), "indirect": str(comparison_indirect),
+            "contingencyRate": "0.05", "budget": str(comparison_budget), "minMargin": "0.10",
+            "cash": str(comparison_cash) if comparison_cash_known else None, "strategy": comparison_strategy,
+            "risk": str(risk) if risk_known else None, "priceCompetitiveness": price_criterion})
+        if data:
+            if data.get("reason"):
+                st.warning(data["reason"])
+            for assumption in data.get("assumptions", []):
+                st.info(assumption)
+            st.dataframe(data.get("scenarios", []), hide_index=True, use_container_width=True)
 
 with documents_tab:
     st.write("Extraer texto de un PDF para revisión")
