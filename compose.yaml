@@ -13,6 +13,7 @@ services:
       - ./database/002_confirm_proposal.sql:/docker-entrypoint-initdb.d/002_confirm_proposal.sql:ro
       - ./database/003_roles.sh:/docker-entrypoint-initdb.d/003_roles.sh:ro
       - ./database/004_company_mapping_version.sql:/docker-entrypoint-initdb.d/004_company_mapping_version.sql:ro
+      - ./database/005_secop_ingest_permissions.sql:/docker-entrypoint-initdb.d/005_secop_ingest_permissions.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
