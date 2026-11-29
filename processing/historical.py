@@ -26,7 +26,16 @@ class DownloadError(RuntimeError):
 
 
 def fetch_page(dataset, start, end, offset, limit):
-    """Fetch a fixed-schema SoQL query; dates and dataset are validated by the caller."""
+    """Fetch a fixed-schema SoQL query with a validated dataset and window."""
+    if (dataset not in DATASETS or not isinstance(offset, int) or isinstance(offset, bool) or offset < 0
+            or not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500):
+        raise ValueError("Dataset o paginación inválidos")
+    try:
+        first, last = date.fromisoformat(start), date.fromisoformat(end)
+    except (ValueError, TypeError):
+        raise ValueError("Fechas inválidas") from None
+    if start != first.isoformat() or end != last.isoformat() or first >= last:
+        raise ValueError("Ventana de fechas inválida")
     field = DATASETS[dataset]
     params = {"$where": f"{field} >= '{start}T00:00:00' AND {field} < '{end}T00:00:00'",
               "$order": f"{field} ASC, :id ASC", "$offset": offset, "$limit": limit}

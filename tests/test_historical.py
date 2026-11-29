@@ -109,3 +109,14 @@ def test_checkpoint_and_lock_symlinks_are_rejected(tmp_path):
     lock.symlink_to(outside)
     with pytest.raises(DownloadError, match="simbólicas"):
         download_window(tmp_path, "p6dx-8zbt", "2025-01-01", "2025-02-01", fetch=lambda *args: [])
+
+
+def test_fetch_rejects_injection_before_network(monkeypatch):
+    from processing.historical import fetch_page
+    calls = []
+    monkeypatch.setattr("processing.historical.urlopen", lambda *args, **kwargs: calls.append(args))
+    with pytest.raises(ValueError):
+        fetch_page("p6dx-8zbt", "2025-01-01' OR 1=1", "2025-02-01", 0, 2)
+    with pytest.raises(ValueError):
+        fetch_page("not-allowed", "2025-01-01", "2025-02-01", 0, 2)
+    assert calls == []
