@@ -1,0 +1,151 @@
+"""Bounded, resumable SECOP page downloader. It is not scheduled by default."""
+from datetime import date, datetime, timezone
+import fcntl
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import random
+import time
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+from uuid import uuid4
+
+
+DATASETS = {
+    "p6dx-8zbt": "fecha_de_publicacion_del",
+    "jbjy-vk9h": "fecha_de_firma",
+}
+
+
+class DownloadError(RuntimeError):
+    pass
+
+
+def fetch_page(dataset, start, end, offset, limit):
+    """Fetch a fixed-schema SoQL query; dates and dataset are validated by the caller."""
+    field = DATASETS[dataset]
+    params = {"$where": f"{field} >= '{start}T00:00:00' AND {field} < '{end}T00:00:00'",
+              "$order": f"{field} ASC, :id ASC", "$offset": offset, "$limit": limit}
+    url = f"https://www.datos.gov.co/resource/{dataset}.json?" + urlencode(params)
+    with urlopen(Request(url, headers={"Accept": "application/json"}), timeout=30) as response:
+        rows = json.load(response)
+    if not isinstance(rows, list):
+        raise DownloadError("Respuesta de SECOP inesperada")
+    return rows
+
+
+def _atomic_write(path: Path, data: bytes):
+    if path.is_symlink():
+        raise DownloadError("Ruta simbólica no permitida")
+    temporary = path.with_name(path.name + "." + str(uuid4()) + ".part")
+    try:
+        with temporary.open("xb") as file:
+            file.write(data)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temporary, path)
+        directory = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+
+def _fetch_with_retry(fetch, args, *, sleep, jitter, max_attempts):
+    for attempt in range(max_attempts):
+        try:
+            rows = fetch(*args)
+            if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+                raise DownloadError("La página descargada no contiene registros válidos")
+            return rows
+        except HTTPError as error:
+            if error.code != 429 and not 500 <= error.code < 600:
+                raise DownloadError(f"SECOP respondió HTTP {error.code}") from error
+            retry_after = error.headers.get("Retry-After", "") if error.headers else ""
+            try:
+                requested_delay = float(retry_after)
+            except ValueError:
+                requested_delay = 0
+            last_error = error
+        except (URLError, TimeoutError) as error:
+            requested_delay = 0
+            last_error = error
+        if attempt + 1 == max_attempts:
+            raise DownloadError("SECOP no respondió tras los reintentos") from last_error
+        delay = min(60, max(requested_delay, 2 ** attempt))
+        sleep(min(60, delay + jitter(delay)))
+    raise DownloadError("No se pudo descargar la página")
+
+
+def download_window(directory: Path, dataset: str, start: str, end: str, *, page_size=500,
+                    max_pages=20, max_attempts=5, fetch=fetch_page, sleep=time.sleep,
+                    jitter=lambda delay: random.uniform(0, delay * 0.2)):
+    """Save pages and advance the checkpoint only after durable page and manifest writes.
+
+    `end` is exclusive. An advisory file lock prevents concurrent local runs for
+    the same window. This is a download checkpoint, not database ingestion.
+    """
+    if dataset not in DATASETS or directory.is_symlink() or not directory.is_dir():
+        raise ValueError("Dataset o carpeta inválidos")
+    try:
+        first, last = date.fromisoformat(start), date.fromisoformat(end)
+    except (TypeError, ValueError):
+        raise ValueError("Fechas inválidas") from None
+    if first >= last or start != first.isoformat() or end != last.isoformat():
+        raise ValueError("Ventana de fechas inválida")
+    if not isinstance(page_size, int) or not 1 <= page_size <= 500 or not isinstance(max_pages, int) or not 1 <= max_pages <= 20 or not isinstance(max_attempts, int) or not 1 <= max_attempts <= 5:
+        raise ValueError("Límites de descarga inválidos")
+    key = f"{dataset}_{start}_{end}"
+    checkpoint = directory / f"{key}.checkpoint.json"
+    lock = directory / f"{key}.lock"
+    if checkpoint.is_symlink() or lock.is_symlink():
+        raise DownloadError("Rutas simbólicas no permitidas")
+    with lock.open("a+") as lock_file:
+        try:
+            fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise DownloadError("Ya hay una descarga activa para esta ventana") from None
+        state = {"dataset": dataset, "start": start, "end": end, "offset": 0, "complete": False}
+        if checkpoint.exists():
+            try:
+                saved = json.loads(checkpoint.read_text(encoding="utf-8"))
+                if any(saved.get(field) != state[field] for field in ("dataset", "start", "end")):
+                    raise ValueError("checkpoint incompatible")
+                if not isinstance(saved.get("offset"), int) or saved["offset"] < 0 or not isinstance(saved.get("complete"), bool):
+                    raise ValueError("checkpoint inválido")
+                state = saved
+            except (ValueError, OSError, json.JSONDecodeError):
+                raise DownloadError("No se pudo leer el checkpoint") from None
+        written = 0
+        for _ in range(max_pages):
+            if state["complete"]:
+                break
+            offset = state["offset"]
+            rows = _fetch_with_retry(fetch, (dataset, start, end, offset, page_size),
+                                     sleep=sleep, jitter=jitter, max_attempts=max_attempts)
+            if len(rows) > page_size:
+                raise DownloadError("La fuente devolvió una página mayor al límite")
+            raw = json.dumps(rows, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            digest = sha256(raw).hexdigest()
+            stem = f"{key}_{offset}_{digest}"
+            raw_path = directory / f"{stem}.json"
+            manifest_path = directory / f"{stem}.manifest.json"
+            if not raw_path.exists():
+                _atomic_write(raw_path, raw)
+            elif raw_path.is_symlink() or sha256(raw_path.read_bytes()).hexdigest() != digest:
+                raise DownloadError("El lote existente no coincide con su hash")
+            manifest = {"dataset": dataset, "start": start, "endExclusive": end, "offset": offset,
+                        "limit": page_size, "count": len(rows), "sha256": digest, "file": raw_path.name,
+                        "retrievedAt": datetime.now(timezone.utc).isoformat(),
+                        "source": f"https://www.datos.gov.co/resource/{dataset}.json"}
+            _atomic_write(manifest_path, json.dumps(manifest, sort_keys=True).encode("utf-8"))
+            state = {**state, "offset": offset + len(rows), "complete": len(rows) < page_size,
+                     "updatedAt": datetime.now(timezone.utc).isoformat(), "lastManifest": manifest_path.name}
+            _atomic_write(checkpoint, json.dumps(state, sort_keys=True).encode("utf-8"))
+            written += 1
+        return {**state, "pagesWritten": written}
