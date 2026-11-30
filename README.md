@@ -4,7 +4,7 @@ Aplicación local para consultar oportunidades SECOP II, contrastarlas con infor
 
 ## Estado al 2026-11-30
 
-El camino de preparación por ID está integrado y comprobado en el n8n local, el servicio `processing` y el dashboard Streamlit. El workflow activo se llama `SECOP oportunidades, radar y borradores v4` (58 nodos, ID `P102bXLHPuOmvwkt`); v2 y v3 quedaron inactivos y conservan sus historiales. La instancia tiene nueve workflows activos y mantiene los inactivos anteriores con sus ejecuciones.
+El camino de preparación por ID está integrado y comprobado en el n8n local, el servicio `processing` y el dashboard Streamlit. El workflow activo se llama `SECOP oportunidades, radar y borradores v4` (ID `P102bXLHPuOmvwkt`). La instancia tiene nueve workflows activos y conserva 12 workflows inactivos con historial; la deduplicación de alertas y los gates se describen en `TASKS.md`.
 
 El dashboard permite escribir un ID SECOP en **Radar**. El flujo consulta el proceso actual, revisa estado/fase/fecha de recepción, carga los datos empresariales, consulta comparables agregados de 36 meses y entrega un expediente interno PDF/DOCX/XLSX/ZIP con evidencia y brechas. El resumen incluye adjudicatarios agregados y serie mensual, con período y fuente visibles; no recomienda proveedores ni predice adjudicación. Un botón separado solicita secciones narrativas; n8n solo llama a OpenRouter si hay oportunidad publicada y vigente, pliegos versionados con requisitos y página/hash, y datos empresariales reales. Si falla el gate, devuelve una plantilla vacía con motivos y `modelInvoked=false`.
 
@@ -26,7 +26,7 @@ El caso Borrador debe aparecer bloqueado. Para un proceso vigente, aún se requi
 
 ## Workflows
 
-`radar_orquestado.json` concentra consulta de oportunidades, afinidad y preparación por ID. El dashboard llama `POST /webhook/v1/borrador-orquestado`; el caso `CO1.REQ.4431013` respondió HTTP 200 y quedó bloqueado por estado Borrador y empresa sintética. Con `includeProposalSections=true`, devolvió cinco secciones vacías, tres brechas y `modelInvoked=false`; esa ruta no consumió tokens. Los archivos fuente mantienen nueve definiciones en `n8n/workflows`; exports anteriores se guardan en `n8n/archivados/`. La instancia mantiene los workflows inactivos y su historial.
+`radar_orquestado.json` concentra consulta de oportunidades, afinidad y preparación por ID. El dashboard llama `POST /webhook/v1/borrador-orquestado`. La ruta ordinaria bloquea oportunidades no publicadas y empresas sintéticas antes de invocar el modelo. La ruta separada de demostración sintética generó cinco secciones con fuentes para revisión humana; `submissionAllowed=false` permanece en ambas rutas. Los archivos fuente mantienen nueve definiciones en `n8n/workflows`; exports anteriores se guardan en `n8n/archivados/`.
 
 Asocia dentro de n8n las credenciales locales y configura `INGEST_DATABASE_URL`, `READ_DATABASE_URL` e `INGEST_WORKER_TOKEN`. Los JSON del repositorio no deben contener contraseñas ni tokens. Los workflows reemplazados en `n8n/archivados/` son solo referencia.
 
@@ -51,9 +51,9 @@ python3 scripts/validar_paquete.py
 docker compose ps
 ```
 
-Las evidencias por tarea están en `evidencias/`. Un expediente interno de demostración quedó en `data/outputs/interno/`; esa carpeta está excluida de Git. El paquete no es una oferta y `submissionAllowed=false`. Las tareas siguen parciales o bloqueadas donde faltan documentos oficiales, datos reales, importación de CA o restauración integral; revisar `TASKS.md` y `contexto/MATRIZ_CUMPLIMIENTO.md`.
+Las evidencias por tarea están en `evidencias/`. Un expediente interno de demostración quedó en `data/outputs/interno/`; esa carpeta está excluida de Git. El paquete no es una oferta y `submissionAllowed=false`. Las tareas siguen parciales o bloqueadas donde faltan documentos oficiales, datos reales, importación de CA o validación de descifrado tras restaurar n8n; revisar `TASKS.md` y `contexto/MATRIZ_CUMPLIMIENTO.md`.
 
-Último QA: `.venv/bin/python -m pytest -q` → 119 pruebas pasaron; `scripts/validar_paquete.py` y compilación pasaron. El backup/restore aislado de la base `secop` comparó conteos iguales en 20 tablas. n8n se recreó con `OPENROUTER_MODEL=google/gemini-3.7-flash`. Detalle en `evidencias/T21/README.md`.
+Último QA: `.venv/bin/python -m pytest -q` → 124 pruebas pasaron; `scripts/validar_paquete.py` y compilación pasaron en el corte previo. El backup/restore aislado de `secop` comparó 20 tablas y el de n8n restauró 39 tablas, 21 workflows, 2 credenciales cifradas y 321 ejecuciones. Chrome revisó navegación y escenarios; HTTPS, salud de Streamlit y UI n8n respondieron HTTP 200. n8n usa `OPENROUTER_MODEL=google/gemini-3.7-flash`. Detalle en `evidencias/T21/README.md`.
 
 ## Alcance y límites
 

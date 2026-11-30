@@ -1,9 +1,23 @@
-# T16 — Estado parcial
+# T16 — Escenarios y optimización indicativa
 
-Fecha: 2026-11-29. Para directos 1000000 COP, indirectos 100000 COP y contingencia 5 %, el costo calculado es 1155000 COP. Para precio de 1400000 COP se obtienen utilidad 245000 COP y margen 0,175. Con caja de 800000 COP se rechaza el escenario por liquidez insuficiente. La probabilidad es nula y se informa la falta de modelo validado.
+Estado: implementación local y pruebas focalizadas aprobadas; la recomendación sigue siendo indicativa.
 
-La comparación discreta genera hasta 20 precios y aplica pesos configurados por estrategia. El ranking requiere que se informe el riesgo y se confirme que el precio es un criterio pertinente. El calendario separa eventos reales y proyectados por fecha. Faltan históricos comparables, otros costos, financiación, plazos, validación integral de liquidez y ejecución de workflows en n8n.
+## Alcance
 
-## Orquestación — 2026-11-29
+El motor `processing/scenarios.py` genera una malla discreta de entre 2 y 100 precios dentro del presupuesto. El límite inferior respeta el margen mínimo sobre costos directos, indirectos y contingencia. Cada fila calcula utilidad, margen y viabilidad financiera; la liquidez desconocida se trata como no comprobada. Los datos históricos SECOP no se convierten en probabilidad de ganar.
 
-El workflow `escenarios_orquestados.json` valida la solicitud, calcula una base de costos, solicita los escenarios deterministas y bifurca según sus restricciones. En una prueba desde el contenedor de Streamlit se verificaron 401 sin token, 422 por datos inválidos, 200 con 20 escenarios y 200 sin escenarios para un presupuesto insuficiente. Los cálculos mantienen supuestos configurables y no acreditan habilitación.
+El ranking solo se activa si la persona indica que el precio es un criterio de evaluación y aporta una valoración de riesgo entre 0 y 1. Usa pesos configurados: rentabilidad (0,7 margen / 0,2 precio / 0,1 seguridad), competitividad (0,2 / 0,7 / 0,1) y equilibrado (0,4 / 0,4 / 0,2). Este resultado ordena los escenarios conforme a esos supuestos; no predice adjudicación ni reemplaza restricciones de los pliegos.
+
+## Interfaz
+
+La pestaña de escenarios permite ajustar costos, contingencia, presupuesto máximo, margen mínimo, caja conocida, estrategia, riesgo y cantidad de precios. Presenta el escenario mejor posicionado, su precio, utilidad, margen y liquidez; muestra las demás filas en una tabla. Cuando no hay riesgo o criterio de precio confirmado, explica por qué no hay ranking. Los supuestos y límites quedan en un panel desplegable.
+
+## Evidencia
+
+Prueba manual de referencia: costos directos COP 1.000.000, indirectos COP 100.000, contingencia 5 % producen costo COP 1.155.000. A precio COP 1.400.000, la utilidad es COP 245.000 y el margen 17,5 %. Con caja COP 800.000, el escenario se marca inviable por liquidez insuficiente.
+
+Pruebas automatizadas: `.venv/bin/python -m pytest -q tests/test_scenarios.py tests/test_ui.py` — 11 aprobadas. Se verifican presupuesto y margen, ranking con criterios suficientes, no ranking con liquidez desconocida y rechazo de presupuesto insuficiente.
+
+## Límites pendientes
+
+El modelo genera una malla discreta, no una optimización global. Solo considera costos que ingresa la persona; no añade salarios, impuestos, pólizas, plazos ni costos de financiación de forma automática. Para seleccionar estrategia y supuestos deben revisarse los pliegos. La experiencia empresarial cargada es sintética y no demuestra elegibilidad.

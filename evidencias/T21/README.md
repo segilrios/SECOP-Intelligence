@@ -18,6 +18,16 @@ Se hizo un `pg_dump` custom de la base `secop` a `/tmp/secop_restore_smoke_20261
 
 La copia temporal contiene los datos locales de la base; no se incluyó en Git ni se copió a otro equipo. El backup fue creado para esta verificación.
 
+## Restauración de n8n
+
+Se detuvo brevemente el contenedor n8n para tomar una instantánea estable de la base, sin modificar las filas productivas. Backup custom de PostgreSQL: `/tmp/secop_n8n_restore_stable_20261130.dump`, permisos `0600`, 4.833.411 bytes, SHA-256 `7ce8915e39b51aebf27fe5336718bbb8517e11f2e1cd51ba82d12755b48c1bf8`. Se restauró con `pg_restore --exit-on-error --no-owner` en un contenedor PostgreSQL 16.9 aislado, con `tmpfs` y sin puertos publicados. La copia restaurada y la base en pausa coincidieron en 39 tablas, 21 workflows, 2 filas de credenciales cifradas, 321 ejecuciones y 321 filas de datos de ejecución. El contenedor de prueba se eliminó y n8n se reinició; su UI respondió HTTP 200.
+
+La restauración confirma que el dump trae workflows, referencias/cifrado de credenciales y ejecuciones. No se levantó una instancia n8n aislada contra el dump para probar descifrado de credenciales con `N8N_ENCRYPTION_KEY`; por tanto, no se afirma una restauración integral de aplicación. El dump queda temporalmente en `/tmp` y no se versiona.
+
+La auditoría encontró 9 workflows activos y 12 inactivos con ejecuciones asociadas. No se eliminaron los inactivos: su historial sigue presente y la copia temporal no se debe tratar como archivo operativo a largo plazo. La deduplicación exige proceso vigente y usa clave/versionado con conflicto ignorado; sincronización y alertas corre cada 6 horas. El trigger de sincronización empresarial se corrigió en la base activa a `minutesInterval=5`, alineado con el JSON versionado; n8n se reinició y registró el workflow activo. Aún falta verificar un ciclo autónomo cronometrado.
+
+Chrome headless verificó el título, las pestañas y el formulario visual de escenarios en `https://localhost:8443`; dashboard y `/_stcore/health` respondieron HTTP 200.
+
 ## CA local de Caddy
 
 - Certificado público: `data/security/caddy-local-root.crt` (no se versiona).

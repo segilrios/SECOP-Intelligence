@@ -34,7 +34,7 @@
 | Dashboard por ID | Parcial | HTTPS responde 200; la ruta manual llegó al workflow v4 activo y devolvió el expediente con evaluación, comparables y respuesta gateada. Dashboard/n8n UI respondieron HTTP 200; no se hizo inspección visual del dashboard. |
 | Histórico | Alcance ajustado | No se ejecuta descarga histórica completa por instrucción del usuario; se comparan cohortes de forma temporal y agregada. |
 | CA HTTPS del usuario | Parcial | CA copiada a `data/security/caddy-local-root.crt`; `curl --cacert` valida `https://localhost:8443` (HTTP 200, verificación 0). `certutil` no está disponible, por lo que falta importarla en NSS/Firefox del usuario. No se modifica el trust store global. |
-| Restauración y seguridad integral | Parcial | 119 pruebas pasan; el dump de `secop` se restauró en Postgres temporal y 20 conteos coinciden; HTTPS/TLS validado. Falta importar CA en Firefox/NSS del usuario y prueba de navegador. |
+| Restauración y seguridad integral | Parcial | 124 pruebas pasan; `secop` restauró 20 tablas; n8n restauró aislado con 39 tablas, 21 workflows, 2 credenciales cifradas y 321 ejecuciones. Falta validar descifrado de credenciales con N8N_ENCRYPTION_KEY e importar CA en Firefox/NSS. |
 | Git/entrega | Completado (corte 2026-11-30) | Commit selectivo; `.env`, contraseña, XLSX empresarial, CA, cachés y datos generados fuera del índice. |
 
 La cobertura del diseño no se presenta como cumplimiento ejecutado. Las tareas sin evidencia observada permanecen pendientes en `TASKS.md`.

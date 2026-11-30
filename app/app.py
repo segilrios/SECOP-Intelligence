@@ -387,25 +387,46 @@ with scenario_tab:
     with st.form("scenarios"):
         comparison_direct = st.number_input("Costos directos para comparación COP", min_value=0, value=1000000, step=10000)
         comparison_indirect = st.number_input("Costos indirectos para comparación COP", min_value=0, value=100000, step=10000)
+        comparison_contingency = st.number_input("Contingencia para comparación", min_value=0.0, max_value=1.0, value=0.05, step=0.01,
+                                                 help="Proporción aplicada al costo directo e indirecto.")
         comparison_budget = st.number_input("Presupuesto máximo COP", min_value=1, value=1600000, step=10000)
+        comparison_margin = st.number_input("Margen mínimo requerido", min_value=0.0, max_value=0.99, value=0.10, step=0.01)
         comparison_cash_known = st.checkbox("Conozco la caja para comparar")
         comparison_cash = st.number_input("Caja para comparación COP", min_value=0, value=2000000, step=10000)
         comparison_strategy = st.selectbox("Estrategia", ["equilibrado", "rentabilidad", "competitividad"])
-        price_criterion = st.checkbox("El proceso permite comparar competitividad por precio")
-        risk_known = st.checkbox("Tengo una valoración de riesgo")
+        price_criterion = st.checkbox("El proceso permite comparar competitividad por precio",
+                                      help="Activa un ranking indicativo solo si también indicas el riesgo.")
+        risk_known = st.checkbox("Tengo una valoración de riesgo", help="Sin una valoración de riesgo no se calcula ranking.")
         risk = st.number_input("Riesgo asumido entre 0 y 1", min_value=0.0, max_value=1.0, value=0.5, step=0.1)
+        comparison_count = st.slider("Cantidad de precios a comparar", min_value=5, max_value=50, value=20, step=5)
         compare = st.form_submit_button("Comparar escenarios")
     if compare:
         data = call("POST", "/escenarios-orquestados", json={"direct": str(comparison_direct), "indirect": str(comparison_indirect),
-            "contingencyRate": "0.05", "budget": str(comparison_budget), "minMargin": "0.10",
+            "contingencyRate": str(comparison_contingency), "budget": str(comparison_budget), "minMargin": str(comparison_margin),
             "cash": str(comparison_cash) if comparison_cash_known else None, "strategy": comparison_strategy,
-            "risk": str(risk) if risk_known else None, "priceCompetitiveness": price_criterion})
+            "risk": str(risk) if risk_known else None, "priceCompetitiveness": price_criterion,
+            "count": comparison_count})
         if data:
             if data.get("reason"):
                 st.warning(data["reason"])
-            for assumption in data.get("assumptions", []):
-                st.info(assumption)
-            st.dataframe(data.get("scenarios", []), hide_index=True, use_container_width=True)
+            scenarios = data.get("scenarios", [])
+            if scenarios:
+                st.subheader("Resultados de la comparación")
+                if data.get("ranked"):
+                    best = scenarios[0]
+                    st.success("Mejor posición según los pesos de esta estrategia. No representa una probabilidad de adjudicación.")
+                    metrics = st.columns(4)
+                    metrics[0].metric("Precio", f"COP {float(best['priceCop']):,.0f}")
+                    metrics[1].metric("Utilidad", f"COP {float(best['profitCop']):,.0f}")
+                    metrics[2].metric("Margen", f"{float(best['margin']):.1%}")
+                    metrics[3].metric("Liquidez", "Suficiente" if best["financialFeasible"] else "Insuficiente")
+                else:
+                    st.info("Se muestran escenarios factibles y no factibles; falta evidencia para ordenarlos por competitividad.")
+                st.dataframe(scenarios, hide_index=True, use_container_width=True)
+            with st.expander("Cómo se calculan y límites"):
+                st.caption("La estrategia pondera margen, posición del precio dentro del rango y riesgo informado. No incorpora pliegos, costos no declarados ni probabilidad de ganar.")
+                for assumption in data.get("assumptions", []):
+                    st.write("• " + assumption)
 
 with documents_tab:
     st.write("Extraer texto de un PDF para revisión")

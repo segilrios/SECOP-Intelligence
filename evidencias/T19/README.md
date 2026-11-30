@@ -1,9 +1,19 @@
-# T19 — Dashboard del expediente por ID (integración parcial)
+# T19 — Dashboard del expediente y escenarios
 
-El tab Radar acepta un ID manual y una oportunidad de la última consulta. El botón de expediente llama `POST /webhook/v1/borrador-orquestado`; una acción aparte envía `includeProposalSections=true` para solicitar secciones narrativas. El dashboard muestra el estado del gate, motivos, secciones y fuentes, y conserva las secciones en descargas PDF/DOCX/XLSX/ZIP.
+Estado: recorrido funcional probado; revisión visual en Chrome headless completada.
 
-El workflow live `SECOP oportunidades, radar y borradores v4` (58 nodos, ID `P102bXLHPuOmvwkt`) agrupa radar, afinidad, expediente y la rama narrativa opcional. Las versiones v2 (`nEz5pEYDbkv6Uusy`) y v3 (`OfzB9HgUvAcmH1q6`) quedaron inactivas con sus historiales; no se borraron flujos ni ejecuciones. La configuración se exportó antes del cambio para rollback.
+## Expediente
 
-El POST real de `CO1.REQ.4431013` respondió HTTP 200. SECOP informa `Borrador`/`no_publicado` y la empresa es sintética; el gate devolvió cinco secciones vacías, tres brechas, `modelInvoked=false` y `submissionAllowed=false`. No se llamó a OpenRouter.
+El tab Radar acepta un ID manual y una oportunidad de la consulta. El botón de expediente llama `POST /webhook/v1/borrador-orquestado`; una acción separada solicita secciones narrativas de demostración. El dashboard muestra el estado del gate, motivos, secciones y fuentes, y ofrece descargas PDF/DOCX/XLSX/ZIP.
 
-La ruta del dashboard por HTTPS respondió HTTP 200. No se hizo una inspección visual con navegador; la interacción UI se cubre con AppTest y pruebas de renderizado.
+La definición del workflow `SECOP oportunidades, radar y borradores v4` agrupa radar, afinidad, expediente y la rama narrativa. En el modo de demostración, la empresa sintética y su hash deben coincidir; el resultado se identifica como ficticio, requiere revisión humana y conserva `submissionAllowed=false`. La ruta ordinaria mantiene los requisitos oficiales de vigencia, pliegos versionados y empresa real.
+
+Prueba integrada registrada: la rama demo respondió HTTP 200, invocó el modelo y devolvió cinco secciones con fuentes; la ruta ordinaria del mismo caso devolvió HTTP 200 bloqueado, `modelInvoked=false` y `submissionAllowed=false`. El dashboard HTTPS respondió HTTP 200.
+
+## Escenarios
+
+El tab de escenarios permite ajustar contingencia, presupuesto, margen mínimo, liquidez conocida, estrategia, riesgo y cantidad de precios. Resume la fila mejor posicionada cuando el ranking está habilitado y aclara que no estima una probabilidad de adjudicación. La evidencia de fórmula, límites y pruebas está en `evidencias/T16/README.md`.
+
+## Límites
+
+La inspección visual confirmó el encabezado, navegación por pestañas y formulario de escenarios en Chrome. La interfaz también se verifica con AppTest. La prueba de propuesta es una demostración sintética, no una oferta, y no demuestra elegibilidad. Para probar la ruta ordinaria con redacción hacen falta pliegos oficiales versionados y datos empresariales reales.
