@@ -17,3 +17,11 @@ El tab de escenarios permite ajustar contingencia, presupuesto, margen mínimo, 
 ## Límites
 
 La inspección visual confirmó el encabezado, navegación por pestañas y formulario de escenarios en Chrome. La interfaz también se verifica con AppTest. La prueba de propuesta es una demostración sintética, no una oferta, y no demuestra elegibilidad. Para probar la ruta ordinaria con redacción hacen falta pliegos oficiales versionados y datos empresariales reales.
+
+## Rediseño del panel — 2026-11-30
+
+Se incorporó una vista Inicio con actualización explícita de oportunidades y alertas vía n8n, indicadores por sesión, búsqueda por texto y tabla seleccionable. Las métricas muestran un guion antes de consultar y están limitadas a la muestra devuelta. El asistente dibuja una gráfica de presupuestos únicamente cuando la pregunta solicita visualización de valores y hay filas estructuradas con fuente dentro de evidencia; si faltan datos, informa la ausencia. No utiliza cifras del texto generado por el modelo. Se conserva autorización explícita antes de generar una propuesta.
+
+Prueba focalizada: `.venv/bin/python -m pytest -q tests/test_dashboard_visualizations.py tests/test_ui.py` → **13 aprobadas**. Cubre filtros sobre respuestas fixture de n8n, selección y autorización previa ya existente, e invariantes de fuente y valores para gráficas. `impeccable detect --json --changed` → `[]`; no equivale a una auditoría visual exhaustiva.
+
+Vista aislada Streamlit 1.45.1 en Chrome headless: nueve pestañas seleccionadas y mostradas sin excepción visible. Capturas: `inicio-desktop.png` (1366 × 1100) e `inicio-movil.png` (390 × 844). El ancho de documento móvil fue 390 px; las pestañas adicionales requieren desplazamiento horizontal. Se revisó la presentación vacía, no todos los resultados ni gestos con datos reales. Falta prueba con usuario, comprobación visual de los estados poblados y accesibilidad asistiva, y ampliación de gráficos basados en otras estructuras de evidencia. No se ejecutó una generación OpenRouter en esta revisión.

@@ -266,3 +266,29 @@ def test_synthetic_demo_is_explicit_in_dashboard_request(monkeypatch):
     assert calls[-1][2] == {"processId": "CO1.REQ.demo", "includeProposalSections": True, "syntheticDemo": True}
     assert not app.exception
     assert any("DEMOSTRACIÓN" in error.value for error in app.error)
+
+
+def test_home_refresh_and_filter_use_n8n_results(monkeypatch):
+    calls = []
+    class Response:
+        def __init__(self, payload):
+            self.payload = payload
+        def raise_for_status(self):
+            pass
+        def json(self):
+            return self.payload
+    def request(method, url, **kwargs):
+        calls.append(url)
+        if url.endswith("/oportunidades-orquestadas"):
+            return Response({"source": "SECOP fixture", "retrievedAt": "2026-01-01", "items": [
+                {"processId": "P1", "title": "Vigilancia", "entity": "Hospital"},
+                {"processId": "P2", "title": "Suministros", "entity": "Escuela"}]})
+        return Response({"items": [{"processId": "P1", "status": "unread"}]})
+    monkeypatch.setattr("requests.request", request)
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py")).run()
+    next(button for button in app.button if button.key == "home_refresh").click().run()
+    assert calls == ["http://n8n:5678/webhook/v1/oportunidades-orquestadas", "http://n8n:5678/webhook/v1/alertas"]
+    next(field for field in app.text_input if field.key == "home_filter").set_value("hospital").run()
+    assert len(app.dataframe[0].value) == 1
+    assert app.dataframe[0].value.iloc[0]["ID"] == "P1"
+    assert not app.exception

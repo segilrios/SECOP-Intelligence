@@ -7,6 +7,8 @@ from uuid import uuid4
 
 import requests
 import streamlit as st
+import pandas as pd
+from processing.dashboard_visualizations import chart_from_evidence
 
 from processing.documents import (render_extraction_report,
                                   render_internal_scenario_xlsx, render_partial_draft_pdf,
@@ -42,9 +44,9 @@ def call(method, path, **kwargs):
     return None
 
 
-st.set_page_config(page_title="SECOP Intelligence", page_icon="📋", layout="wide")
+st.set_page_config(page_title="SECOP Intelligence", layout="wide")
 st.title("SECOP Intelligence")
-st.caption("Exploración de oportunidades y preparación comercial")
+st.caption("Encuentra oportunidades, revisa evidencias y prepara propuestas en un solo lugar.")
 if "session_id" not in st.session_state:
     st.session_state.session_id = str(uuid4())
     st.session_state.messages = []
@@ -92,8 +94,71 @@ if expires_at and datetime.fromisoformat(expires_at) <= datetime.now(timezone.ut
 if st.session_state.get("chat_offer_handoff"):
     st.session_state.offer_process_id = st.session_state.pop("chat_offer_handoff")
 
-offer_tab, chat_tab, alert_tab, radar_tab, company_tab, scenario_tab, documents_tab, records_tab = st.tabs(
-    ["Preparar oferta", "Chat", "Alertas", "Radar", "Empresa", "Escenario", "Documentos", "Registros"])
+home_tab, chat_tab, radar_tab, alert_tab, offer_tab, scenario_tab, company_tab, documents_tab, records_tab = st.tabs(
+    ["Inicio", "Asistente", "Oportunidades", "Alertas", "Propuestas", "Escenarios", "Empresa", "Documentos", "Registros"])
+with home_tab:
+    st.header("Tu espacio de trabajo")
+    st.write("Consulta oportunidades, revisa alertas y continúa la preparación de tu propuesta.")
+    if st.button("Actualizar oportunidades y alertas", key="home_refresh", type="primary"):
+        with st.spinner("Consultando información en n8n y SECOP…"):
+            home_opportunities = call("GET", "/oportunidades-orquestadas")
+            home_alerts = call("GET", "/alertas")
+        if home_opportunities is not None:
+            st.session_state.home_opportunities = home_opportunities
+        if home_alerts is not None:
+            st.session_state.home_alerts = home_alerts
+    home_opportunities = st.session_state.get("home_opportunities")
+    home_alerts = st.session_state.get("home_alerts")
+    draft = st.session_state.get("draft")
+    metrics = st.columns(3)
+    metrics[0].metric("Procesos consultados", len(home_opportunities.get("items", [])) if home_opportunities else "—")
+    metrics[1].metric("Alertas consultadas", len(home_alerts.get("items", [])) if home_alerts else "—")
+    metrics[2].metric("Propuesta en sesión", "Disponible" if draft else "Sin preparar")
+    st.caption("Los indicadores corresponden a los datos consultados en esta sesión; no representan todo SECOP.")
+    left, right = st.columns([1.7, 1])
+    with left:
+        st.subheader("Oportunidades recientes")
+        if home_opportunities is None:
+            st.info("Actualiza el panel para consultar los procesos recientes de SECOP.")
+        else:
+            st.caption("Fuente: " + str(home_opportunities.get("source") or "SECOP") + " · Consulta: " + str(home_opportunities.get("retrievedAt") or "No informada"))
+            items = [item for item in home_opportunities.get("items", []) if isinstance(item, dict) and item.get("processId")]
+            term = st.text_input("Filtrar procesos", placeholder="Entidad, descripción o ID", key="home_filter")
+            filtered = [item for item in items if term.casefold().strip() in " ".join(str(item.get(k) or "") for k in ("title", "entity", "processId")).casefold()]
+            if filtered:
+                rows = [{"ID": i["processId"], "Oportunidad": i.get("title") or "Sin título", "Entidad": i.get("entity") or "No informada", "Presupuesto COP": i.get("budgetCop"), "Estado": i.get("sourceStatus") or "No informado"} for i in filtered]
+                selected = st.dataframe(rows, hide_index=True, use_container_width=True, on_select="rerun", selection_mode="single-row", key="home_table")
+                chosen = selected.selection.rows
+                if chosen and chosen[0] < len(filtered):
+                    selected_item = filtered[chosen[0]]
+                    st.write("**Proceso seleccionado:**", selected_item.get("processId"), "—", selected_item.get("title") or "Sin título")
+                    st.caption("Cierre: " + str(selected_item.get("deadlineAt") or "No informado"))
+                    if st.button("Preparar esta oportunidad", key="home_prepare"):
+                        clear_draft()
+                        st.session_state.offer_process_id = str(selected_item["processId"])
+                        st.info("Proceso seleccionado. Abre Propuestas para revisarlo y autorizar su preparación.")
+            else:
+                st.info("No hay coincidencias en los procesos consultados. Prueba otro filtro.")
+    with right:
+        st.subheader("Alertas para revisar")
+        if home_alerts is None:
+            st.info("Actualiza el panel para consultar las alertas registradas.")
+        elif not home_alerts.get("items"):
+            st.info("No hay alertas registradas.")
+        else:
+            for alert in home_alerts["items"][:5]:
+                if isinstance(alert, dict):
+                    st.write("**" + str(alert.get("processId") or "Proceso sin ID") + "**")
+                    st.caption("Estado: " + str(alert.get("status") or "No informado") + " · Fecha: " + str(alert.get("createdAt") or "No informada"))
+        st.subheader("Propuesta en curso")
+        if draft:
+            st.write("**" + str(draft.get("processId") or "Proceso sin ID") + "**")
+            st.caption("Estado: " + str(draft.get("status") or "Pendiente de revisión"))
+            if draft.get("syntheticCompany") or draft.get("syntheticDemo"):
+                st.warning("La propuesta usa datos ficticios de demostración.")
+            st.caption("Abre Propuestas para revisar y descargar los archivos.")
+        else:
+            st.info("Aún no has preparado una propuesta en esta sesión. Usa Asistente o Propuestas para comenzar.")
 with offer_tab:
     st.header("Prepara tu oferta")
     st.caption("Consulta el proceso, revisa el contenido y reúne los archivos que vas a presentar.")
@@ -162,6 +227,8 @@ with offer_tab:
     elif offer:
         st.info("Consulta el ID indicado para preparar sus archivos.")
 with chat_tab:
+    st.header("Asistente inteligente")
+    st.caption("Pregunta por oportunidades y consulta las fuentes utilizadas para responder.")
     with st.expander("Buscar una oportunidad y preparar propuesta", expanded=True):
         st.caption("Busca en los procesos recientes consultados en SECOP. Selecciona uno y autoriza la generación cuando estés listo.")
         with st.form("chat_opportunity_search"):
@@ -214,6 +281,11 @@ with chat_tab:
     for message in st.session_state.messages:
         with st.chat_message(message["role"]):
             st.write(message["content"])
+            chart = message.get("chart")
+            if chart:
+                st.subheader(chart["title"])
+                st.bar_chart(pd.DataFrame(chart["rows"]).set_index("Proceso"))
+                st.caption("Fuente: " + chart["source"] + " · Consultado: " + chart["retrievedAt"])
             if message.get("warnings"):
                 st.warning(" · ".join(message["warnings"]))
             if message.get("evidence"):
@@ -231,9 +303,16 @@ with chat_tab:
             if result:
                 output = result.get("output", "Respuesta incompleta")
                 st.write(output)
+                chart = chart_from_evidence(prompt, result.get("evidence", []))
+                if chart:
+                    st.subheader(chart["title"])
+                    st.bar_chart(pd.DataFrame(chart["rows"]).set_index("Proceso"))
+                    st.caption("Fuente: " + chart["source"] + " · Consultado: " + chart["retrievedAt"])
+                elif any(word in prompt.casefold() for word in ("gráfic", "grafic", "visualiz", "compar", "diagrama", "distribución", "distribucion")):
+                    st.info("No puedo generar esa gráfica con los datos estructurados disponibles. Pide una comparación de presupuestos de oportunidades con evidencia de SECOP.")
                 st.session_state.messages.append({"role": "assistant", "content": output,
                                                   "warnings": result.get("warnings", []),
-                                                  "evidence": result.get("evidence", [])})
+                                                  "evidence": result.get("evidence", []), "chart": chart})
                 if result.get("warnings"):
                     st.warning(" · ".join(result["warnings"]))
                 if result.get("evidence"):
