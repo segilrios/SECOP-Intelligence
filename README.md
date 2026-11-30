@@ -16,6 +16,10 @@ Los comparables consultan solo agregados filtrados por código UNSPSC, tipo cont
 
 ## Recorrido de preparación
 
+La pestaña inicial **Preparar oferta** ofrece un recorrido en tres pasos: consultar el proceso por ID y generar secciones, descargar el DOCX para revisarlo, y adjuntar los archivos que se quieren reunir en un ZIP. El ZIP contiene los archivos aportados y un índice con huellas SHA-256 y verificaciones pendientes. Acepta hasta 30 archivos PDF/DOCX/XLSX/CSV, 10 MB por archivo y 40 MB en total. El modo sintético queda identificado como demostración.
+
+La lista comprueba el estado, la fecha, documentos versionados, identificación sintética, contenido y la declaración del usuario. La casilla de revisión es una declaración: la aplicación no valida independientemente las firmas, el contenido de los anexos ni su cumplimiento. Antes de presentar es necesario comprobar de nuevo las condiciones en SECOP. Para cargar pliegos, usa **Documentos**; para detalle de oportunidades, usa **Radar**.
+
 1. Inicia los contenedores: `docker compose up -d --build`.
 2. Abre `https://localhost:8443` y entra a **Radar**.
 3. Escribe el ID del proceso y pulsa **Verificar y preparar expediente interno**.

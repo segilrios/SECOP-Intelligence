@@ -2,6 +2,29 @@ from pathlib import Path
 from streamlit.testing.v1 import AppTest
 
 
+def test_guided_offer_flow_uses_n8n_and_marks_synthetic(monkeypatch):
+    calls = []
+    class Response:
+        def raise_for_status(self):
+            pass
+        def json(self):
+            return {"draftId": "draft-1", "processId": "CO1.REQ.123", "syntheticCompany": True,
+                    "syntheticDemo": True, "officialCheck": {"status": "no_publicado"},
+                    "proposalSections": [], "evidence": {}}
+    def fake_request(method, url, **kwargs):
+        calls.append((method, url, kwargs.get("json")))
+        return Response()
+    monkeypatch.setattr("requests.request", fake_request)
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py")).run()
+    next(field for field in app.text_input if field.label == "ID del proceso SECOP").set_value("CO1.REQ.123")
+    next(field for field in app.checkbox if field.label == "Usar datos ficticios para una demostración").check()
+    next(button for button in app.button if button.label == "Consultar y preparar propuesta").click().run()
+    assert calls == [("POST", "http://n8n:5678/webhook/v1/borrador-orquestado",
+                      {"processId": "CO1.REQ.123", "includeProposalSections": True, "syntheticDemo": True})]
+    assert any("ficticios" in warning.value for warning in app.warning)
+    assert not app.exception
+
+
 def test_company_ui_through_n8n_client(monkeypatch):
     calls = []
     class Response:

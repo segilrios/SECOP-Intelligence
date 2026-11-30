@@ -12,6 +12,7 @@ from processing.documents import (render_extraction_report,
                                   render_internal_scenario_xlsx, render_partial_draft_pdf,
                                   render_partial_draft_docx, render_internal_draft_zip,
                                   render_proposal_packet_xlsx)
+from processing.submission_bundle import build_submission_bundle, submission_checks
 
 
 BASE_URL = os.environ.get("N8N_BASE_URL", "http://n8n:5678/webhook/v1").rstrip("/")
@@ -88,8 +89,75 @@ expires_at = st.session_state.get("review_expires_at")
 if expires_at and datetime.fromisoformat(expires_at) <= datetime.now(timezone.utc):
     clear_reviewer()
 
-chat_tab, alert_tab, radar_tab, company_tab, scenario_tab, documents_tab, records_tab = st.tabs(
-    ["Chat", "Alertas", "Radar", "Empresa", "Escenario", "Documentos", "Registros"])
+offer_tab, chat_tab, alert_tab, radar_tab, company_tab, scenario_tab, documents_tab, records_tab = st.tabs(
+    ["Preparar oferta", "Chat", "Alertas", "Radar", "Empresa", "Escenario", "Documentos", "Registros"])
+with offer_tab:
+    st.header("Prepara tu oferta")
+    st.caption("Consulta el proceso, revisa el contenido y reúne los archivos que vas a presentar.")
+    st.subheader("1. Consulta el proceso")
+    offer_id = st.text_input("ID del proceso SECOP", placeholder="Ejemplo: CO1.REQ.4431013", key="offer_process_id")
+    offer_demo = st.checkbox("Usar datos ficticios para una demostración", key="offer_demo")
+    if st.button("Consultar y preparar propuesta", type="primary", key="offer_generate"):
+        if not offer_id.strip():
+            st.warning("Escribe el ID del proceso.")
+        else:
+            clear_draft()
+            with st.spinner("Consultando SECOP y preparando la propuesta…"):
+                result = call("POST", "/borrador-orquestado", json={
+                    "processId": offer_id.strip(), "includeProposalSections": True,
+                    "syntheticDemo": offer_demo})
+            if result:
+                st.session_state.draft = result
+
+    offer = st.session_state.get("draft")
+    if offer and offer.get("processId") == offer_id.strip():
+        st.subheader("2. Revisa la propuesta")
+        st.write(f"**Proceso:** {offer.get('processId')} · **Entidad:** {offer.get('entity') or 'No informada'}")
+        if offer.get("syntheticCompany") or offer.get("syntheticDemo"):
+            st.warning("Demostración con datos ficticios. No acredita la capacidad de una empresa real.")
+        sections = offer.get("proposalSections") or []
+        if sections:
+            with st.expander("Ver contenido y fuentes", expanded=True):
+                for section in sections:
+                    st.markdown("**" + str(section.get("title") or "Sección") + "**")
+                    st.write(section.get("content") or section.get("reason") or "Pendiente")
+                    if section.get("sources"):
+                        st.caption("Fuentes: " + "; ".join(str(s.get("source") or s.get("recordId") or "Fuente")
+                                                           for s in section["sources"] if isinstance(s, dict)))
+        else:
+            st.info("Aún no hay contenido generado. Revisa el estado del proceso y los pliegos.")
+        st.download_button("Descargar contenido editable DOCX", render_partial_draft_docx(offer),
+                           file_name="propuesta_para_revisar.docx",
+                           mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                           key="offer_download_docx")
+        st.subheader("3. Reúne tus archivos")
+        st.caption("Adjunta la propuesta revisada y los soportes exigidos por el pliego. Máximo 30 archivos, 10 MB por archivo y 40 MB en total.")
+        offer_version = str(offer.get("draftId") or offer.get("processId"))
+        uploaded = st.file_uploader("Archivos de la oferta", type=["pdf", "docx", "xlsx", "csv"],
+                                    accept_multiple_files=True, key="offer_files_" + offer_version)
+        reviewed = st.checkbox("Revisé los requisitos del proceso, anexos, cifras, formatos y firmas.",
+                               key="offer_reviewed_" + offer_version)
+        files = [(item.name, item.getvalue()) for item in uploaded]
+        checks = submission_checks(offer, files, reviewed)
+        for label, passed, action in checks:
+            if passed:
+                st.write("✅ " + label)
+            else:
+                st.write("◻️ " + label + ": " + action)
+        if files:
+            try:
+                bundle, manifest = build_submission_bundle(offer, files, reviewed)
+                if manifest["status"] == "declaracion_y_controles_registrados":
+                    st.info("Tu declaración de revisión quedó registrada. Los archivos no se validaron de forma independiente; confirma vigencia y condiciones en SECOP antes de presentar.")
+                else:
+                    st.warning("El paquete tiene verificaciones pendientes. Completa los puntos indicados antes de presentarlo.")
+                st.download_button("Descargar archivos de la oferta ZIP", bundle, file_name="archivos_oferta.zip",
+                                   mime="application/zip", key="offer_download_zip")
+                st.caption("El ZIP incluye los archivos adjuntos y un índice con sus huellas. No envía la oferta a SECOP.")
+            except ValueError as exc:
+                st.error(str(exc))
+    elif offer:
+        st.info("Consulta el ID indicado para preparar sus archivos.")
 with chat_tab:
     for message in st.session_state.messages:
         with st.chat_message(message["role"]):
