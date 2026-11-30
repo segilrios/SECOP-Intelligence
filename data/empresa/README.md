@@ -15,3 +15,11 @@ Las cantidades y costos unitarios admiten hasta cuatro decimales y valores absol
 Para la lista operativa de inventario usada por el radar se incluyen únicamente los recursos cuyo `disponibilidad_estado` es `Disponible`. Todos los recursos, incluidos los reservados, agotados y por cotizar, permanecen en la sección `inventario` original. La fuente no indica fecha de corte del inventario y el campo `asOf` es nulo. Los cortes financieros se conservan en su sección original, sin convertir la liquidez informada en saldo inicial ni los cortes en movimientos de caja. El saldo de caja permanece desconocido hasta disponer de un saldo y movimientos apropiados.
 
 El monitoreo de n8n observa el CSV generado, no el libro XLSX. Para una actualización, generar primero otro CSV en una ruta nueva, validar su contenido, darle acceso de lectura al UID 65534 y sustituir `empresa.csv` de forma atómica. El parser calcula el hash del CSV y n8n registra una nueva versión. El asistente solo consulta un resumen limitado de una versión sintética cuyo hash coincida con `ASSISTANT_SYNTHETIC_COMPANY_SHA256`; tras validar una nueva versión, actualizar ese valor y recrear processing para autorizarla.
+
+Para preparar un caso ficticio de vigilancia sin modificar el origen, ejecutar desde la raíz:
+
+```bash
+.venv/bin/python -m scripts.ampliar_empresa_sintetica data/empresa/empresa.csv data/empresa/empresa_vigilancia_demo.csv
+```
+
+El script exige un origen identificado como sintético, no sobrescribe archivos y añade un corte financiero, capacidad y experiencia ficticios. Guarda el hash del CSV de origen. La salida es un archivo separado: para activarla hay que seguir el procedimiento de sustitución y autorización descrito arriba. Sus registros no acreditan licencias, habilitación, requisitos del pliego ni capacidad de una empresa real; la elegibilidad sigue por verificar.
