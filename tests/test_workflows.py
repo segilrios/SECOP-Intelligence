@@ -95,7 +95,7 @@ def test_narrative_draft_has_closed_gate_and_capped_openrouter_branch():
     assert edges["Borrador · Gate permite LLM?"]["main"][0][0]["node"] == "Borrador · Generar narrativa"
     assert edges["Borrador · Gate permite LLM?"]["main"][1][0]["node"] == "Borrador · Responder narrativa bloqueada"
     model = nodes["Borrador · Modelo OpenRouter narrativo"]
-    assert model["parameters"]["options"]["maxTokens"] == 1200
+    assert model["parameters"]["options"]["maxTokens"] == 2400
     assert model["parameters"]["options"]["maxRetries"] == 0
     assert model["credentials"]["openRouterApi"]["name"] == "OpenRouter account"
     assert "vigente" in nodes["Borrador · Gate narrativo"]["parameters"]["jsCode"]
@@ -126,6 +126,7 @@ def test_narrative_gate_returns_empty_template_for_synthetic_unpublished_case():
     }
     script = r'''let s='';process.stdin.setEncoding('utf8');process.stdin.on('data',x=>s+=x);process.stdin.on('end',()=>{
       const input=JSON.parse(s); const values={
+        'Borrador · Webhook':{item:{json:{body:{syntheticDemo:input.demo === true}}}},
         'Borrador · Preparar borrador':{item:{json:{body:input.packet}}},
         'Borrador · Consultar empresa':{item:{json:{body:input.company}}},
         'Borrador · Seleccionar proceso':{item:{json:input.opportunity}}
@@ -148,3 +149,43 @@ def test_consolidated_company_preserves_dashboard_routes():
     workflow = json.loads((ROOT / "consultas_orquestadas.json").read_text())
     paths = {node["parameters"]["path"] for node in workflow["nodes"] if node["type"].endswith(".webhook")}
     assert paths == {"v1/empresa", "v1/alertas", "v1/caja", "v1/escenario"}
+
+
+def test_synthetic_demo_requires_explicit_request_and_matching_snapshot():
+    node = shutil.which("node")
+    if not node:
+        import pytest
+        pytest.skip("Node.js is required for n8n Code-node fixture")
+    workflow = json.loads((ROOT / "radar_orquestado.json").read_text())
+    gate = next(item for item in workflow["nodes"] if item["name"] == "Borrador · Gate narrativo")
+    script = r'''let s='';process.stdin.setEncoding('utf8');process.stdin.on('data',x=>s+=x);process.stdin.on('end',()=>{
+      const i=JSON.parse(s), values={
+        'Borrador · Webhook':{item:{json:{body:{syntheticDemo:i.demo}}}},
+        'Borrador · Preparar borrador':{item:{json:{body:i.packet}}},
+        'Borrador · Consultar empresa':{item:{json:{body:i.company}}},
+        'Borrador · Seleccionar proceso':{item:{json:{record:{}}}}
+      }; const result=(new Function('$',i.code))(name=>values[name]);
+      process.stdout.write(JSON.stringify(result[0].json));
+    });'''
+    digest = "a" * 64
+    data = {"metadatos": [{"data": {"synthetic": True}}]}
+    for section in ("finanzas", "ejecucion", "experiencia"):
+        data[section] = [{"id": section, "data": {"origen": "FICTICIO"}}]
+    payload = {"code": gate["parameters"]["jsCode"], "demo": True,
+               "packet": {"processId": "fixture", "syntheticCompany": True, "companyVersion": digest,
+                          "officialCheck": {"status": "no_publicado", "sourceStatus": "Borrador"},
+                          "evidence": {"source": "fixture", "rawSha256": "b" * 64},
+                          "documentRequirements": {"status": "missing"}},
+               "company": {"synthetic": True, "sha256": digest, "companyData": data}}
+    def run():
+        return json.loads(subprocess.run([node, "-e", script], input=json.dumps(payload), text=True,
+                                         capture_output=True, check=True).stdout)
+    result = run()
+    assert result["allowed"] is True and result["syntheticDemo"] is True
+    assert "DATOS EMPRESARIALES SINTÉTICOS" in result["prompt"]
+    assert result["packet"].get("submissionAllowed") is not True
+    payload["company"]["sha256"] = "c" * 64
+    assert run()["allowed"] is False
+    payload["company"]["sha256"] = digest
+    payload["company"]["synthetic"] = False
+    assert run()["allowed"] is False

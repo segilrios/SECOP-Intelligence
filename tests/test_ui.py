@@ -190,3 +190,23 @@ def test_registration_history_requires_login_and_clears_on_logout(monkeypatch):
     assert "saved_registrations" not in app.session_state
     assert any(url.endswith("/aprobacion-salir") for url in calls)
     assert not app.exception
+
+
+def test_synthetic_demo_is_explicit_in_dashboard_request(monkeypatch):
+    calls = []
+    class Response:
+        def raise_for_status(self):
+            pass
+        def json(self):
+            return {"processId": "CO1.REQ.demo", "syntheticDemo": True, "syntheticCompany": True,
+                    "submissionAllowed": False, "proposalSections": [], "vigency": "no_publicado"}
+    def fake_request(method, url, **kwargs):
+        calls.append((method, url, kwargs.get("json")))
+        return Response()
+    monkeypatch.setattr("requests.request", fake_request)
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py")).run()
+    next(field for field in app.text_input if field.key == "manual_process_id").set_value("CO1.REQ.demo")
+    next(button for button in app.button if button.key == "prepare_synthetic_demo").click().run()
+    assert calls[-1][2] == {"processId": "CO1.REQ.demo", "includeProposalSections": True, "syntheticDemo": True}
+    assert not app.exception
+    assert any("DEMOSTRACIÓN" in error.value for error in app.error)

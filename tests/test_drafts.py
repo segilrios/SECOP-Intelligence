@@ -162,3 +162,25 @@ def test_awarded_supplier_and_monthly_aggregates_reach_all_internal_formats():
         assert supplier["supplierName"] == "Empresa Pública Ejemplo"
         assert "documento_proveedor" not in supplier
         assert evidence["historicalComparables"]["contracts"]["monthlyAwards"]["grouping"] == "date_trunc_ym(fecha_de_firma)"
+
+
+def test_demo_is_identified_in_each_export():
+    import json
+    from io import BytesIO
+    from zipfile import ZipFile
+    from openpyxl import load_workbook
+    from pypdf import PdfReader
+    from processing.documents import render_internal_draft_zip, render_partial_draft_pdf, render_partial_draft_docx, render_proposal_packet_xlsx
+    draft = partial_draft({"processId": "demo", "raw": {}},
+                          {"sha256": "synthetic", "inventory": [], "synthetic": True},
+                          {"source": "fixture", "retrievedAt": "2026-01-01", "filters": {}})
+    draft.update({"syntheticDemo": True, "proposalSections": []})
+    pdf = " ".join(page.extract_text() for page in PdfReader(BytesIO(render_partial_draft_pdf(draft))).pages)
+    assert "DEMOSTRACIÓN CON DATOS EMPRESARIALES FICTICIOS" in pdf
+    with ZipFile(BytesIO(render_partial_draft_docx(draft))) as doc:
+        assert b'DEMOSTRACI' in doc.read('word/document.xml')
+    book = load_workbook(BytesIO(render_proposal_packet_xlsx(draft)), data_only=True)
+    assert book['Resumen']['A2'].value == 'DEMOSTRACIÓN CON DATOS FICTICIOS'
+    with ZipFile(BytesIO(render_internal_draft_zip(draft))) as archive:
+        assert json.loads(archive.read('manifest.json'))['syntheticDemo'] is True
+        assert json.loads(archive.read('interno/secciones_propuesta.json'))['submissionAllowed'] is False

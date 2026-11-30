@@ -136,6 +136,8 @@ def render_partial_draft_pdf(draft: dict) -> bytes:
     story = [Paragraph("SECOP Intelligence · borrador parcial interno", styles["Title"]),
              Paragraph("Expediente interno de preparación. No es una oferta y no se presenta en SECOP.", styles["Normal"]),
              Spacer(1, 12)]
+    if draft.get("syntheticDemo"):
+        story.append(Paragraph("<b>DEMOSTRACIÓN CON DATOS EMPRESARIALES FICTICIOS. No acredita elegibilidad.</b>", styles["Normal"]))
     for label, key in [("Proceso", "processId"), ("Título", "title"), ("Entidad", "entity"),
                        ("Presupuesto COP", "budgetCop"), ("Estado en la fuente", "sourceStatus")]:
         story.append(Paragraph(f"<b>{label}:</b> {safe(draft.get(key))}", styles["BodyText"]))
@@ -273,6 +275,7 @@ def render_partial_draft_docx(draft: dict) -> bytes:
     budget = draft.get("budgetCop")
     lines = ["SECOP Intelligence — expediente interno de preparación",
              "No es una oferta y no se presenta en SECOP.",
+             "DEMOSTRACIÓN CON DATOS EMPRESARIALES FICTICIOS. No acredita elegibilidad." if draft.get("syntheticDemo") else "Revisión humana requerida.",
              f"Proceso: {draft.get('processId') or 'No informado'}",
              f"Título: {draft.get('title') or 'No informado'}",
              f"Entidad: {draft.get('entity') or 'No informada'}",
@@ -376,6 +379,8 @@ def render_proposal_packet_xlsx(draft: dict) -> bytes:
     summary = workbook.active
     summary.title = "Resumen"
     summary.append(["Expediente interno de preparación", "No es oferta para presentar"])
+    if draft.get("syntheticDemo"):
+        summary.append(["DEMOSTRACIÓN CON DATOS FICTICIOS", "No acredita elegibilidad"])
     summary["A1"].font = Font(bold=True)
     official = draft.get("officialCheck", {})
     for label, value in [
@@ -511,11 +516,13 @@ def render_internal_draft_zip(draft: dict) -> bytes:
     if "proposalSections" in draft:
         files["interno/secciones_propuesta.json"] = json.dumps({
             "status": draft.get("narrativeStatus"),
+            "syntheticDemo": bool(draft.get("syntheticDemo")),
             "modelInvoked": draft.get("modelInvoked", False),
             "submissionAllowed": False,
             "sections": _proposal_sections(draft),
         }, ensure_ascii=False, sort_keys=True, indent=2).encode("utf-8")
     manifest = {"status": "expediente_interno_de_preparacion", "submissionAllowed": False,
+                "syntheticDemo": bool(draft.get("syntheticDemo")),
                 "processId": draft.get("processId"),
                 "files": [{"path": name, "sha256": sha256(content).hexdigest()} for name, content in files.items()]}
     output = BytesIO()

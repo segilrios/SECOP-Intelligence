@@ -173,6 +173,17 @@ with radar_tab:
                     "processId": manual_process_id.strip(), "includeProposalSections": True})
             if result:
                 st.session_state.draft = result
+    st.caption("Para ensayar con la empresa ficticia, genera una demostración identificada en los archivos descargables.")
+    if st.button("Generar propuesta de demostración sintética", key="prepare_synthetic_demo"):
+        if not manual_process_id.strip():
+            st.warning("Escribe el ID del proceso SECOP.")
+        else:
+            with st.spinner("Preparando demostración con datos sintéticos…"):
+                result = call("POST", "/borrador-orquestado", json={
+                    "processId": manual_process_id.strip(), "includeProposalSections": True,
+                    "syntheticDemo": True})
+            if result:
+                st.session_state.draft = result
     opportunities = st.session_state.get("radar_items", [])
     choices = {f"{item.get('processId')} · {item.get('title') or 'Sin título'}": item.get("processId")
                for item in opportunities if item.get("processId")}
@@ -188,12 +199,16 @@ with radar_tab:
             if result:
                 st.session_state.draft = result
     if st.session_state.get("draft"):
-        with st.expander("Borrador parcial", expanded=True):
+        with st.container():
+            st.subheader("Borrador parcial")
+            if st.session_state.draft.get("syntheticDemo"):
+                st.error("DEMOSTRACIÓN: los datos empresariales son ficticios. Este documento no acredita elegibilidad ni constituye una oferta.")
             if st.session_state.draft.get("vigency") != "vigente":
                 st.error("SECOP no confirma una oportunidad vigente. Este expediente es interno y no se puede presentar.")
             else:
                 st.warning("Expediente interno; pliegos, habilitación y aprobación humana requieren revisión.")
-            st.json(st.session_state.draft)
+            with st.expander("Ver datos y trazabilidad completos"):
+                st.json(st.session_state.draft)
             market = st.session_state.draft.get("historicalComparables") or {}
             if market.get("status") == "ok":
                 contracts = market.get("contracts", {})

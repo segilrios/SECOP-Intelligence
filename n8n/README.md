@@ -28,7 +28,7 @@ El caso probado `CO1.REQ.4431013` está en `Borrador` y usa datos empresariales 
 
 El nodo `OpenRouter` del agente conserva el enlace a la credencial `OpenRouter account` de la instancia y temperatura 0. El modelo se lee de `OPENROUTER_MODEL`; en runtime y en Compose es `google/gemini-3.7-flash`. Su ficha documenta function calling mediante `tools` y `tool_choice`: [Gemini 3.7 Flash](https://openrouter.ai/google/gemini-3.7-flash). [Gemini 2.5 Flash](https://openrouter.ai/google/gemini-2.5-flash) aparece en retirada.
 
-La redacción narrativa usa la misma credencial almacenada en n8n, una llamada sin iteraciones, máximo 1.200 tokens, cero reintentos y temperatura 0. Nunca se copia la API key al JSON o al repositorio. El nodo junto a la credencial documenta el gate y los límites.
+La redacción narrativa usa la misma credencial almacenada en n8n, una llamada sin iteraciones, máximo 2.400 tokens, cero reintentos y temperatura 0. Nunca se copia la API key al JSON o al repositorio. El nodo junto a la credencial documenta el gate y los límites.
 
 ## Consultas y límites
 
@@ -37,3 +37,5 @@ La consulta histórica completa se retiró de los workflows. Los comparables usa
 ## Importación local
 
 Importa solo las nueve definiciones listadas en la tabla y asocia las credenciales locales de OpenRouter/PostgreSQL cuando aplique. Configura `INGEST_DATABASE_URL`, `READ_DATABASE_URL` e `INGEST_WORKER_TOKEN` según el README principal. Revisa primero las rutas y la configuración activa para evitar webhooks duplicados. Los JSON del repositorio no deben contener contraseñas ni tokens.
+
+La definición del radar incluye una demostración explícita: el dashboard envía `syntheticDemo=true` junto a `includeProposalSections=true`. El gate exige que la empresa esté marcada sintética en el snapshot y sus metadatos, y que coincida su SHA-256 con la versión del expediente; exige también registros de finanzas, ejecución y experiencia. El texto generado se identifica como demostración y los archivos internos llevan la misma marca. `submissionAllowed` permanece falso. Esta rama permite ensayar con un proceso sin pliegos o vigencia confirmados, sin presentarlo como elegible ni como oferta. Para la rama ordinaria se mantienen los controles de publicación, plazo, pliegos versionados y empresa real. La definición está activa en la instancia local y se comprobó con el CSV sintético ampliado el 2026-11-30: cinco secciones con fuentes para revisión humana. Una primera respuesta del modelo llegó truncada; se ajustó el límite y la segunda llamada respondió correctamente.

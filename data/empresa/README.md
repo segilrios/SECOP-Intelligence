@@ -23,3 +23,5 @@ Para preparar un caso ficticio de vigilancia sin modificar el origen, ejecutar d
 ```
 
 El script exige un origen identificado como sintético, no sobrescribe archivos y añade un corte financiero, capacidad y experiencia ficticios. Guarda el hash del CSV de origen. La salida es un archivo separado: para activarla hay que seguir el procedimiento de sustitución y autorización descrito arriba. Sus registros no acreditan licencias, habilitación, requisitos del pliego ni capacidad de una empresa real; la elegibilidad sigue por verificar.
+
+Con el CSV ampliado activo en la instancia local, el dashboard permite solicitar **Generar propuesta de demostración sintética** para un ID SECOP. La definición actualizada de n8n está activa. La demostración usa la oportunidad consultada y datos ficticios identificados; no acredita elegibilidad ni habilita presentación. Si faltan registros o no coincide la huella, se bloquea.
