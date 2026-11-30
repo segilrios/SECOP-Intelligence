@@ -1,0 +1,516 @@
+{
+  "name": "SECOP escenarios orquestados",
+  "nodes": [
+    {
+      "id": "webhook",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "v1/escenarios-orquestados",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "secop-escenarios-orquestados"
+    },
+    {
+      "id": "validate",
+      "name": "Validar solicitud",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const token=$json.headers?.['x-internal-token']; const body=$json.body || {};\nconst authorized=Boolean($env.INTERNAL_WEBHOOK_TOKEN && token === $env.INTERNAL_WEBHOOK_TOKEN);\nconst required=['direct','indirect','contingencyRate','budget','minMargin'];\nconst valid=required.every(key => typeof body[key] === 'string' && body[key].trim().length > 0 && body[key].length <= 128) && ['rentabilidad','competitividad','equilibrado'].includes(body.strategy || 'equilibrado');\nreturn [{json:{authorized,valid}}];"
+      }
+    },
+    {
+      "id": "auth",
+      "name": "Acceso autorizado",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        400,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.authorized }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "reject",
+      "name": "Rechazar acceso",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        600,
+        500
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({error: {message: \"Acceso interno no autorizado\"} }) }}",
+        "options": {
+          "responseCode": 401
+        }
+      }
+    },
+    {
+      "id": "valid",
+      "name": "Solicitud válida",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        600,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "bad",
+      "name": "Rechazar solicitud",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        800,
+        400
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({error: {message: 'Los datos del escenario son inválidos o están incompletos'} }) }}",
+        "options": {
+          "responseCode": 422
+        }
+      }
+    },
+    {
+      "id": "preview",
+      "name": "Calcular costo base",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        800,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://processing:8000/v1/escenario",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $('Webhook').item.json.headers['x-internal-token'] }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true,
+              "fullResponse": true
+            }
+          }
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({direct: $('Webhook').item.json.body.direct, indirect: $('Webhook').item.json.body.indirect, contingencyRate: $('Webhook').item.json.body.contingencyRate, price: $('Webhook').item.json.body.budget, minMargin: $('Webhook').item.json.body.minMargin, cash: $('Webhook').item.json.body.cash ?? null}) }}"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "preview-ok",
+      "name": "Costo calculado",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1000,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.statusCode === 200 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "preview-error",
+      "name": "Responder error cálculo",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1200,
+        350
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Calcular costo base').item.json.body || {error: {message: 'No fue posible calcular los costos'} }) }}",
+        "options": {
+          "responseCode": "={{ $('Calcular costo base').item.json.statusCode || 503 }}"
+        }
+      }
+    },
+    {
+      "id": "generate",
+      "name": "Generar escenarios",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://processing:8000/v1/escenarios",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $('Webhook').item.json.headers['x-internal-token'] }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true,
+              "fullResponse": true
+            }
+          }
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify($('Webhook').item.json.body) }}"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "generate-ok",
+      "name": "Escenarios calculados",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1400,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.statusCode === 200 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "generate-error",
+      "name": "Responder error escenarios",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1600,
+        350
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Generar escenarios').item.json.body || {error: {message: 'No fue posible calcular escenarios'} }) }}",
+        "options": {
+          "responseCode": "={{ $('Generar escenarios').item.json.statusCode || 503 }}"
+        }
+      }
+    },
+    {
+      "id": "has",
+      "name": "Hay escenarios factibles",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1600,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ ($('Generar escenarios').item.json.body.scenarios || []).some(item => item.feasible === true || item.financialFeasible === true) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "yes",
+      "name": "Responder escenarios",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1800,
+        -120
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Generar escenarios').item.json.body) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "no",
+      "name": "Responder restricciones",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1800,
+        120
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Generar escenarios').item.json.body) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validar solicitud",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar solicitud": {
+      "main": [
+        [
+          {
+            "node": "Acceso autorizado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Acceso autorizado": {
+      "main": [
+        [
+          {
+            "node": "Solicitud válida",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rechazar acceso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Solicitud válida": {
+      "main": [
+        [
+          {
+            "node": "Calcular costo base",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rechazar solicitud",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calcular costo base": {
+      "main": [
+        [
+          {
+            "node": "Costo calculado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Costo calculado": {
+      "main": [
+        [
+          {
+            "node": "Generar escenarios",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder error cálculo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generar escenarios": {
+      "main": [
+        [
+          {
+            "node": "Escenarios calculados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escenarios calculados": {
+      "main": [
+        [
+          {
+            "node": "Hay escenarios factibles",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder error escenarios",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hay escenarios factibles": {
+      "main": [
+        [
+          {
+            "node": "Responder escenarios",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder restricciones",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}

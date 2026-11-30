@@ -91,7 +91,10 @@ def company(x_internal_token: str | None = Header(default=None)):
         raise HTTPException(status_code=409, detail=str(exc)) from None
     except CompanyError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
-    snapshot["synthetic"] = filename == "empresa_dummy.csv"
+    metadata = snapshot.get("companyData", {}).get("metadatos", [])
+    snapshot["synthetic"] = filename == "empresa_dummy.csv" or (
+        len(metadata) == 1 and metadata[0]["data"].get("synthetic") is True
+    )
     return snapshot
 
 
@@ -131,6 +134,208 @@ def demo_company(x_internal_token: str | None = Header(default=None)):
     if not snapshot["synthetic"] or snapshot["sha256"] != "dcc8e677bae44023d2485944e0c378925cb1d6162e7522ae6e99e0555f399d43":
         raise HTTPException(status_code=403, detail="Solo se permite el fixture ficticio verificado para el modelo")
     return snapshot
+
+
+@app.get("/v1/empresa-asistente")
+def assistant_company(x_internal_token: str | None = Header(default=None)):
+    """Return a bounded summary only for the explicitly designated synthetic snapshot."""
+    snapshot = company(x_internal_token)
+    permitted_hash = os.environ.get("ASSISTANT_SYNTHETIC_COMPANY_SHA256", "")
+    if not snapshot["synthetic"] or not permitted_hash or not hmac.compare_digest(snapshot["sha256"], permitted_hash):
+        raise HTTPException(status_code=403, detail="La versión empresarial no está habilitada para el asistente")
+    inventory = snapshot.get("inventory", [])
+    sections = snapshot.get("companyData", {})
+    return {
+        "synthetic": True,
+        "source": "CSV empresarial sintético",
+        "sha256": snapshot["sha256"],
+        "availableItems": len(inventory),
+        "sampleInventory": [{"description": str(item.get("description") or "")[:120],
+                             "unit": item.get("unit"), "quantity": item.get("quantity")}
+                            for item in inventory[:5]],
+        "sectionCounts": {name: len(rows) for name, rows in sections.items()},
+        "cashBalanceCop": snapshot.get("cashBalanceCop"),
+        "limitations": snapshot.get("limitations", []),
+        "warning": "Muestra parcial; no extrapolar las existencias ni inferir habilitación.",
+    }
+
+
+def _agent_evidence_database():
+    database_url = os.environ.get("INGEST_DATABASE_URL", "")
+    if not database_url:
+        raise HTTPException(status_code=503, detail="No está disponible el registro de evidencia")
+    return database_url
+
+
+@app.get("/v1/asistente/empresa")
+def assistant_company_tool(sessionId: UUID, requestId: UUID, x_internal_token: str | None = Header(default=None)):
+    from processing.agent_evidence import store_evidence
+
+    result = assistant_company(x_internal_token)
+    try:
+        store_evidence(_agent_evidence_database(), sessionId, requestId, "empresa", result["source"], result)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="No fue posible registrar la evidencia empresarial") from exc
+    return result
+
+
+@app.get("/v1/asistente/radar")
+def assistant_radar_tool(sessionId: UUID, requestId: UUID, x_internal_token: str | None = Header(default=None)):
+    from urllib.request import Request, urlopen
+    from processing.agent_evidence import store_evidence
+
+    authorize(x_internal_token)
+    # The dashboard uses the same n8n workflow. Its compact mode omits raw records.
+    request = Request("http://n8n:5678/webhook/v1/afinidad-orquestada?compact=1",
+                      headers={"X-Internal-Token": x_internal_token})
+    try:
+        with urlopen(request, timeout=40) as response:
+            result = json.load(response)
+        expected_hash = os.environ.get("ASSISTANT_SYNTHETIC_COMPANY_SHA256", "")
+        if not result.get("synthetic") or not expected_hash or not hmac.compare_digest(result.get("companySha256", ""), expected_hash):
+            raise ValueError("Versión empresarial no autorizada para el asistente")
+        store_evidence(_agent_evidence_database(), sessionId, requestId, "radar", result["source"], result)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="No fue posible consultar y registrar el radar") from exc
+    return result
+
+
+@app.get("/v1/asistente/evidencia")
+def assistant_evidence(sessionId: UUID, requestId: UUID, x_internal_token: str | None = Header(default=None)):
+    from processing.agent_evidence import read_evidence
+
+    authorize(x_internal_token)
+    try:
+        return {"evidence": read_evidence(_agent_evidence_database(), sessionId, requestId)}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="No fue posible recuperar la evidencia") from exc
+
+
+class ApprovalLoginInput(BaseModel):
+    sessionId: UUID
+    password: str = Field(min_length=1, max_length=256)
+
+
+class ApprovalPrepareInput(BaseModel):
+    sessionId: UUID
+    sessionToken: str = Field(min_length=32, max_length=100)
+    prepareId: UUID
+    processId: str = Field(min_length=1, max_length=160)
+
+
+class ApprovalSessionInput(BaseModel):
+    sessionId: UUID
+    sessionToken: str = Field(min_length=32, max_length=100)
+
+
+class ApprovalConfirmInput(BaseModel):
+    sessionId: UUID
+    sessionToken: str = Field(min_length=32, max_length=100)
+    actionId: UUID
+    proposalId: UUID
+    version: int = Field(ge=1, strict=True)
+    contentHash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    confirmed: bool = Field(strict=True)
+    idempotencyKey: UUID
+
+
+def _approval_settings():
+    database_url = os.environ.get("APPROVAL_DATABASE_URL", "")
+    password_hash = os.environ.get("APPROVER_PASSWORD_HASH", "")
+    if not database_url or not password_hash:
+        raise HTTPException(status_code=503, detail="El aprobador local aún no está configurado")
+    return database_url, password_hash
+
+
+@app.post("/v1/aprobacion/login")
+def approval_login(payload: ApprovalLoginInput, x_internal_token: str | None = Header(default=None)):
+    from processing.approval import login
+
+    authorize(x_internal_token)
+    database_url, password_hash = _approval_settings()
+    try:
+        result = login(database_url, password_hash, payload.sessionId, payload.password)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="El acceso de aprobación no está disponible") from exc
+    if result is None:
+        raise HTTPException(status_code=401, detail="Contraseña incorrecta o acceso temporalmente bloqueado")
+    return result
+
+
+@app.post("/v1/aprobacion/preparar")
+def approval_prepare(payload: ApprovalPrepareInput, x_internal_token: str | None = Header(default=None)):
+    from processing.approval import ApprovalError, prepare_registration
+
+    authorize(x_internal_token)
+    database_url, password_hash = _approval_settings()
+    snapshot = company(x_internal_token)
+    try:
+        return prepare_registration(database_url, password_hash, payload.sessionId, payload.sessionToken,
+                                    payload.prepareId, payload.processId, snapshot)
+    except ApprovalError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="No fue posible preparar el registro") from exc
+
+
+@app.post("/v1/aprobacion/verificar")
+def approval_verify(payload: ApprovalPrepareInput, x_internal_token: str | None = Header(default=None)):
+    from processing.approval import ApprovalError, check_registration_access
+
+    authorize(x_internal_token)
+    database_url, password_hash = _approval_settings()
+    try:
+        return check_registration_access(database_url, password_hash, payload.sessionId, payload.sessionToken,
+                                         payload.processId)
+    except ApprovalError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="No fue posible verificar la sesión") from exc
+
+
+@app.post("/v1/aprobacion/registros")
+def approval_registrations(payload: ApprovalSessionInput, x_internal_token: str | None = Header(default=None)):
+    from processing.approval import ApprovalError, list_registrations
+
+    authorize(x_internal_token)
+    database_url, password_hash = _approval_settings()
+    try:
+        return {"items": list_registrations(database_url, password_hash, payload.sessionId, payload.sessionToken)}
+    except ApprovalError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="No fue posible consultar los registros") from exc
+
+
+@app.post("/v1/aprobacion/salir")
+def approval_logout(payload: ApprovalSessionInput, x_internal_token: str | None = Header(default=None)):
+    from processing.approval import ApprovalError, logout
+
+    authorize(x_internal_token)
+    database_url, _ = _approval_settings()
+    try:
+        return logout(database_url, payload.sessionId, payload.sessionToken)
+    except ApprovalError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="No fue posible cerrar la sesión") from exc
+
+
+@app.post("/v1/aprobacion/confirmar")
+def approval_confirm(payload: ApprovalConfirmInput, x_internal_token: str | None = Header(default=None)):
+    from processing.approval import ApprovalError, confirm_registration
+
+    authorize(x_internal_token)
+    database_url, password_hash = _approval_settings()
+    try:
+        return confirm_registration(database_url, password_hash, payload.sessionId, payload.sessionToken,
+                                    payload.actionId, payload.proposalId, payload.version, payload.contentHash,
+                                    payload.confirmed, payload.idempotencyKey,
+                                    read_company=lambda: company(x_internal_token))
+    except ApprovalError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=409, detail="La acción venció, fue modificada o ya no es válida") from exc
 
 
 @app.post("/v1/empresa/sincronizar")
@@ -183,6 +388,24 @@ def sample_secop(x_worker_token: str | None = Header(default=None)):
     try:
         return collect_sample(Path(os.environ.get("SECOP_SAMPLE_DIR", "/data/raw/secop/procesos")))
     except (SecopError, ValueError, OSError):
+        raise HTTPException(status_code=503, detail="No fue posible guardar la muestra SECOP") from None
+
+
+class SourceSample(BaseModel):
+    records: list[dict] = Field(max_length=20)
+    filters: dict[str, str | int] | None = None
+
+
+@app.post("/v1/secop/guardar-muestra")
+def save_secop_sample(payload: SourceSample, x_worker_token: str | None = Header(default=None)):
+    authorize_worker(x_worker_token)
+    from datetime import datetime, timezone
+    from processing.secop_samples import save_sample
+    filters = payload.filters or {"$order": "fecha_de_publicacion_del DESC", "$limit": 20}
+    result = present_processes(payload.records, retrieved_at=datetime.now(timezone.utc).isoformat(), filters=filters)
+    try:
+        return save_sample(Path(os.environ.get("SECOP_SAMPLE_DIR", "/data/raw/secop/procesos")), result)
+    except (ValueError, OSError):
         raise HTTPException(status_code=503, detail="No fue posible guardar la muestra SECOP") from None
 
 
@@ -243,15 +466,58 @@ def extract_document(payload: PdfExtraction, x_internal_token: str | None = Head
         raise HTTPException(status_code=422, detail="No fue posible leer el PDF") from None
 
 
+class ExtractedPage(BaseModel):
+    page: int = Field(ge=1, le=100)
+    text: str = Field(max_length=500000)
+
+
+class RequirementInput(BaseModel):
+    pages: list[ExtractedPage] = Field(max_length=100)
+
+
+@app.post("/v1/documentos/requisitos")
+def document_requirements(payload: RequirementInput, x_internal_token: str | None = Header(default=None)):
+    authorize(x_internal_token)
+    from processing.documents import identify_candidate_requirements
+    return identify_candidate_requirements({"pages": [page.model_dump() for page in payload.pages]})
+
+
+class DocumentVersionInput(PdfExtraction):
+    processId: str = Field(min_length=1, max_length=128)
+
+
+@app.post("/v1/documentos/versionar")
+def version_document(payload: DocumentVersionInput, x_worker_token: str | None = Header(default=None)):
+    authorize_worker(x_worker_token)
+    import base64
+    import binascii
+    from processing.documents import DocumentError, extract_pdf
+    from processing.document_versions import register_document
+    database_url = os.environ.get("INGEST_DATABASE_URL", "")
+    if not database_url:
+        raise HTTPException(status_code=503, detail="La conexión de ingesta aún no está configurada")
+    try:
+        content = base64.b64decode(payload.contentBase64, validate=True)
+        extract_pdf(content)
+        return register_document(database_url, Path(os.environ.get("DOCUMENTS_DIR", "/data/documents")),
+                                 payload.processId, content)
+    except (binascii.Error, DocumentError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except Exception:
+        raise HTTPException(status_code=503, detail="No fue posible registrar la versión del documento") from None
+
+
 @app.get("/v1/afinidad")
 def affinity(x_internal_token: str | None = Header(default=None)):
     authorize(x_internal_token)
     from processing.relevance import rank_opportunities
+    from processing.company_fit import attach_company_assessments
     from processing.alerts import build_alert_candidates
     snapshot = company(x_internal_token)
     try:
         recent = latest_processes(20)
         result = rank_opportunities(recent["items"], snapshot["inventory"])
+        attach_company_assessments(result, snapshot)
         threshold = float(os.environ.get("AFFINITY_THRESHOLD", "70")) / 100
         result["alerts"] = build_alert_candidates(result, snapshot, recent, threshold)
     except SecopError as exc:
@@ -265,8 +531,76 @@ def affinity(x_internal_token: str | None = Header(default=None)):
     return result
 
 
+class AffinityInput(BaseModel):
+    records: list[dict] = Field(max_length=100)
+    inventory: list[dict] = Field(max_length=10000)
+    companyData: dict = Field(default_factory=dict)
+    synthetic: bool = False
+    companySha256: str | None = Field(default=None, max_length=64)
+    companyMappingHash: str | None = Field(default=None, max_length=64)
+    cashBalanceCop: str | None = Field(default=None, max_length=64)
+
+
+@app.post("/v1/analisis/afinidad")
+def analyze_affinity(payload: AffinityInput, x_internal_token: str | None = Header(default=None)):
+    """Calculate ranking for the records selected by the n8n workflow."""
+    authorize(x_internal_token)
+    from processing.relevance import rank_opportunities
+    from processing.company_fit import attach_company_assessments
+    recent = present_processes(payload.records, retrieved_at="", filters={})
+    try:
+        company_snapshot = {"inventory": payload.inventory, "companyData": payload.companyData,
+                            "synthetic": payload.synthetic, "sha256": payload.companySha256,
+                            "mappingHash": payload.companyMappingHash, "cashBalanceCop": payload.cashBalanceCop}
+        return attach_company_assessments(rank_opportunities(recent["items"], payload.inventory), company_snapshot)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+class CandidateInput(BaseModel):
+    ranking: dict
+    company: dict
+    source: dict
+    threshold: float = Field(ge=0, le=1)
+
+
+@app.post("/v1/analisis/candidatos")
+def analyze_candidates(payload: CandidateInput, x_internal_token: str | None = Header(default=None)):
+    authorize(x_internal_token)
+    from processing.alerts import build_alert_candidates
+    try:
+        return {"alerts": build_alert_candidates(payload.ranking, payload.company, payload.source, payload.threshold)}
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Faltan datos para preparar las alertas") from None
+
+
 class DraftRequest(BaseModel):
     processId: str = Field(min_length=1, max_length=128)
+
+
+class PreparedDraftInput(BaseModel):
+    record: dict
+    company: dict
+    retrievedAt: str = Field(min_length=1, max_length=128)
+
+
+@app.post("/v1/analisis/borrador")
+def prepared_draft(payload: PreparedDraftInput, x_internal_token: str | None = Header(default=None)):
+    """Generate an internal proposal-preparation packet from the record selected in n8n."""
+    authorize(x_internal_token)
+    from processing.proposal_packet import build_packet_from_opportunity
+    recent = present_processes([payload.record], retrieved_at=payload.retrievedAt,
+                               filters={"id_del_proceso": payload.record.get("id_del_proceso"), "$limit": 1})
+    try:
+        return build_packet_from_opportunity(recent["items"][0], payload.company, payload.retrievedAt,
+                                             database_url=os.environ.get("READ_DATABASE_URL", ""),
+                                             documents_dir=Path(os.environ.get("DOCUMENTS_DIR", "/data/documents")))
+    except HTTPException:
+        raise
+    except (KeyError, ValueError):
+        raise HTTPException(status_code=422, detail="Faltan datos para preparar el expediente interno") from None
+    except Exception:
+        raise HTTPException(status_code=503, detail="No fue posible preparar el expediente interno") from None
 
 
 @app.post("/v1/borrador")
@@ -302,6 +636,7 @@ def synchronize_radar(payload: RadarSync | None = None, x_worker_token: str | No
         raise HTTPException(status_code=503, detail="La conexión de ingesta aún no está configurada")
     from processing.alerts import build_alert_candidates, persist_alert_candidates
     from processing.relevance import rank_opportunities
+    from processing.company_fit import attach_company_assessments
     service_token = os.environ.get("INTERNAL_WEBHOOK_TOKEN")
     snapshot = company(service_token)
     try:
@@ -314,7 +649,7 @@ def synchronize_radar(payload: RadarSync | None = None, x_worker_token: str | No
             recent = present_processes(rows, retrieved_at=manifest["retrievedAt"], filters=manifest.get("filters", {}))
         else:
             recent = latest_processes(20)
-        ranking = rank_opportunities(recent["items"], snapshot["inventory"])
+        ranking = attach_company_assessments(rank_opportunities(recent["items"], snapshot["inventory"]), snapshot)
         threshold = float(os.environ.get("AFFINITY_THRESHOLD", "70")) / 100
         candidates = build_alert_candidates(ranking, snapshot, recent, threshold)
         persisted = persist_alert_candidates(database_url, candidates, snapshot)
@@ -327,6 +662,41 @@ def synchronize_radar(payload: RadarSync | None = None, x_worker_token: str | No
 
 class IngestManifest(BaseModel):
     manifestFile: str = Field(min_length=1, max_length=255)
+
+
+class HistoricalWindow(BaseModel):
+    dataset: str = Field(min_length=1, max_length=32)
+    start: str = Field(min_length=10, max_length=10)
+    end: str = Field(min_length=10, max_length=10)
+    pageSize: int = Field(ge=1, le=500)
+
+
+class HistoricalPage(HistoricalWindow):
+    expectedOffset: int = Field(ge=0)
+    records: list[dict] = Field(max_length=500)
+
+
+@app.post("/v1/historico/estado")
+def historical_state(payload: HistoricalWindow, x_worker_token: str | None = Header(default=None)):
+    authorize_worker(x_worker_token)
+    from processing.historical import DownloadError, page_state
+    try:
+        return page_state(Path(os.environ.get("SECOP_SAMPLE_DIR", "/data/raw/secop/procesos")),
+                          payload.dataset, payload.start, payload.end, payload.pageSize)
+    except (ValueError, DownloadError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+@app.post("/v1/historico/guardar-pagina")
+def historical_save_page(payload: HistoricalPage, x_worker_token: str | None = Header(default=None)):
+    authorize_worker(x_worker_token)
+    from processing.historical import DownloadError, accept_page
+    try:
+        return accept_page(Path(os.environ.get("SECOP_SAMPLE_DIR", "/data/raw/secop/procesos")),
+                           payload.dataset, payload.start, payload.end, payload.pageSize,
+                           payload.expectedOffset, payload.records)
+    except (ValueError, DownloadError) as exc:
+        raise HTTPException(status_code=409 if "cursor cambió" in str(exc) else 422, detail=str(exc)) from None
 
 
 @app.post("/v1/secop/ingestar")

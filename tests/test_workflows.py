@@ -1,20 +1,150 @@
 import json
 from pathlib import Path
+import shutil
+import subprocess
 
 
 ROOT = Path(__file__).parents[1] / "n8n" / "workflows"
 
 
 def test_scheduled_radar_imports_before_generating_alerts():
-    workflow = json.loads((ROOT / "sincronizar_radar.json").read_text())
+    workflow = json.loads((ROOT / "sincronizacion_orquestada.json").read_text())
     assert workflow["active"] is False
     connections = workflow["connections"]
-    assert connections["Cada seis horas"]["main"][0][0]["node"] == "Guardar muestra"
-    assert connections["Guardar muestra"]["main"][0][0]["node"] == "Importar muestra"
-    assert connections["Importar muestra"]["main"][0][0]["node"] == "Actualizar radar"
-    for node in workflow["nodes"][1:]:
-        header = node["parameters"]["headerParameters"]["parameters"][0]
+    assert connections["Cada seis horas"]["main"][0][0]["node"] == "Validar ejecución"
+    assert connections["Sincronizar empresa"]["main"][0][0]["node"] == "Empresa sincronizada"
+    assert connections["Consultar SECOP"]["main"][0][0]["node"] == "SECOP disponible"
+    assert connections["SECOP disponible"]["main"][0][0]["node"] == "Guardar lote"
+    assert connections["Guardar lote"]["main"][0][0]["node"] == "Lote guardado"
+    assert connections["Lote guardado"]["main"][0][0]["node"] == "Importar lote"
+    assert connections["Lote importado"]["main"][0][0]["node"] == "Generar alertas"
+    nodes = {node["name"]: node for node in workflow["nodes"]}
+    for name in ("Sincronizar empresa", "Guardar lote", "Importar lote", "Generar alertas"):
+        parameters = nodes[name]["parameters"]
+        header = parameters["headerParameters"]["parameters"][0]
         assert header["name"] == "X-Worker-Token"
         assert "INGEST_WORKER_TOKEN" in header["value"]
-    for node in workflow["nodes"][2:]:
-        assert "manifestFile" in node["parameters"]["body"]
+    assert "manifestFile" in nodes["Importar lote"]["parameters"]["body"]
+    assert "manifestFile" in nodes["Generar alertas"]["parameters"]["body"]
+
+
+def test_orchestrated_sync_orders_and_guards_processing():
+    workflow = json.loads((ROOT / "sincronizacion_orquestada.json").read_text())
+    nodes = {node["name"]: node for node in workflow["nodes"]}
+    edges = workflow["connections"]
+    for source, target in [("Sincronizar empresa", "Empresa sincronizada"),
+                           ("Empresa sincronizada", "Consultar SECOP"),
+                           ("Consultar SECOP", "SECOP disponible"),
+                           ("SECOP disponible", "Guardar lote"),
+                           ("Lote guardado", "Importar lote"),
+                           ("Lote importado", "Generar alertas")]:
+        assert edges[source]["main"][0][0]["node"] == target
+    assert "INGEST_WORKER_TOKEN" in nodes["Validar ejecución"]["parameters"]["jsCode"]
+    assert edges["Ejecución autorizada"]["main"][1][0]["node"] == "Rechazar acceso"
+    assert edges["Lote importado"]["main"][1][0]["node"] == "Error en ejecución manual"
+
+
+def test_orchestrated_chat_starts_unconfigured_and_uses_internal_tools():
+    agent = json.loads((ROOT / "agente_orquestado.json").read_text())
+    nodes = {node["name"]: node for node in agent["nodes"]}
+    assert nodes["Webhook"]["parameters"]["path"] == "v1/chat-control"
+    assert "/v1/asistente/empresa" in nodes["Inventario ficticio"]["parameters"]["url"]
+    assert "/v1/asistente/radar" in nodes["Radar SECOP"]["parameters"]["url"]
+    assert agent["active"] is False
+    assert any(node["type"].endswith("memoryPostgresChat") for node in agent["nodes"])
+
+
+def test_comparable_analysis_is_in_consolidated_radar_and_no_bulk_workflow_is_exposed():
+    assert not (ROOT / "historico_orquestado.json").exists()
+    workflow = json.loads((ROOT / "radar_orquestado.json").read_text())
+    nodes = {node["name"]: node for node in workflow["nodes"]}
+    draft_where = next(item for item in nodes["Borrador · Consultar SECOP"]["parameters"]
+                       ["queryParameters"]["parameters"] if item["name"] == "$where")
+    assert "processId" in draft_where["value"]
+    assert "companyData" in nodes["Calcular afinidad"]["parameters"]["body"]
+    assert "vigency === 'vigente'" in nodes["Identificar coincidencias"]["parameters"]["jsCode"]
+
+
+def test_confirmation_workflow_does_not_save_passwords_or_sessions():
+    workflow = json.loads((ROOT / "confirmacion_orquestada.json").read_text())
+    nodes = {node["name"]: node for node in workflow["nodes"]}
+    assert workflow["active"] is False
+    assert workflow["settings"]["saveDataSuccessExecution"] == "none"
+    assert workflow["settings"]["saveDataErrorExecution"] == "none"
+    assert workflow["settings"]["saveManualExecutions"] is False
+    for name in ("Ingreso", "Preparar", "Confirmar", "Registros", "Salir"):
+        assert workflow["connections"][name + " · Acceso autorizado"]["main"][1][0]["node"] == name + " · Rechazar"
+        assert "X-Internal-Token" in str(nodes[name + " · Solicitar servicio"]["parameters"])
+    assert workflow["connections"]["Preparar · Acceso autorizado"]["main"][0][0]["node"] == "Preparar · Verificar sesión"
+    assert workflow["connections"]["Preparar · Proceso sincronizado"]["main"][1][0]["node"] == "Preparar · Consultar proceso SECOP"
+
+
+def test_consolidated_radar_preserves_dashboard_routes():
+    workflow = json.loads((ROOT / "radar_orquestado.json").read_text())
+    paths = {node["parameters"]["path"] for node in workflow["nodes"] if node["type"].endswith(".webhook")}
+    assert paths == {"v1/afinidad-orquestada", "v1/oportunidades-orquestadas", "v1/borrador-orquestado"}
+
+
+def test_narrative_draft_has_closed_gate_and_capped_openrouter_branch():
+    workflow = json.loads((ROOT / "radar_orquestado.json").read_text())
+    nodes = {node["name"]: node for node in workflow["nodes"]}
+    edges = workflow["connections"]
+    assert edges["Borrador · Análisis disponible"]["main"][0][0]["node"] == "Borrador · Secciones solicitadas?"
+    assert edges["Borrador · Secciones solicitadas?"]["main"][0][0]["node"] == "Borrador · Gate narrativo"
+    assert edges["Borrador · Gate narrativo"]["main"][0][0]["node"] == "Borrador · Gate permite LLM?"
+    assert edges["Borrador · Gate permite LLM?"]["main"][0][0]["node"] == "Borrador · Generar narrativa"
+    assert edges["Borrador · Gate permite LLM?"]["main"][1][0]["node"] == "Borrador · Responder narrativa bloqueada"
+    model = nodes["Borrador · Modelo OpenRouter narrativo"]
+    assert model["parameters"]["options"]["maxTokens"] == 1200
+    assert model["parameters"]["options"]["maxRetries"] == 0
+    assert model["credentials"]["openRouterApi"]["name"] == "OpenRouter account"
+    assert "vigente" in nodes["Borrador · Gate narrativo"]["parameters"]["jsCode"]
+    assert "company.synthetic === false" in nodes["Borrador · Gate narrativo"]["parameters"]["jsCode"]
+    assert "documentEvidence" in nodes["Borrador · Gate narrativo"]["parameters"]["jsCode"]
+    assert "topAwardedSuppliers" in nodes["Borrador · Gate narrativo"]["parameters"]["jsCode"]
+    assert "monthlyAwards" in nodes["Borrador · Gate narrativo"]["parameters"]["jsCode"]
+    assert "presentes como predicción" in nodes["Borrador · Gate narrativo"]["parameters"]["jsCode"]
+
+
+def test_narrative_gate_returns_empty_template_for_synthetic_unpublished_case():
+    node = shutil.which("node")
+    if not node:
+        import pytest
+        pytest.skip("Node.js is required to run the offline n8n Code-node fixture")
+    workflow = json.loads((ROOT / "radar_orquestado.json").read_text())
+    gate = next(item for item in workflow["nodes"] if item["name"] == "Borrador · Gate narrativo")
+    input_data = {
+        "code": gate["parameters"]["jsCode"],
+        "packet": {"processId": "CO1.REQ.demo", "status": "blocked", "syntheticCompany": True,
+                   "companyVersion": "a" * 64,
+                   "officialCheck": {"status": "no_publicado", "sourceStatus": "Borrador"},
+                   "evidence": {"source": "SECOP fixture", "rawSha256": "b" * 64},
+                   "documentRequirements": {"status": "missing", "documents": []}},
+        "company": {"synthetic": True, "sha256": "a" * 64,
+                    "companyData": {"metadatos": [{"data": {"synthetic": True}}]}},
+        "opportunity": {"id_del_proceso": "CO1.REQ.demo"},
+    }
+    script = r'''let s='';process.stdin.setEncoding('utf8');process.stdin.on('data',x=>s+=x);process.stdin.on('end',()=>{
+      const input=JSON.parse(s); const values={
+        'Borrador · Preparar borrador':{item:{json:{body:input.packet}}},
+        'Borrador · Consultar empresa':{item:{json:{body:input.company}}},
+        'Borrador · Seleccionar proceso':{item:{json:input.opportunity}}
+      };
+      const $=name=>values[name];
+      const result=(new Function('$',input.code))($);
+      process.stdout.write(JSON.stringify(result[0].json));
+    });'''
+    result = subprocess.run([node, "-e", script], input=json.dumps(input_data), text=True,
+                            capture_output=True, check=True)
+    gate_result = json.loads(result.stdout)
+    assert gate_result["allowed"] is False
+    assert gate_result["modelInvoked"] is False
+    assert gate_result["prompt"] == ""
+    assert all(section["content"] == "" for section in gate_result["proposalSections"])
+    assert all(section["status"] == "blocked" and section["reason"] for section in gate_result["proposalSections"])
+
+
+def test_consolidated_company_preserves_dashboard_routes():
+    workflow = json.loads((ROOT / "consultas_orquestadas.json").read_text())
+    paths = {node["parameters"]["path"] for node in workflow["nodes"] if node["type"].endswith(".webhook")}
+    assert paths == {"v1/empresa", "v1/alertas", "v1/caja", "v1/escenario"}

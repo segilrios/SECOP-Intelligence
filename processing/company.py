@@ -150,6 +150,8 @@ def read_company(path: Path, mapping: dict | None = None) -> dict:
     if len(set(fieldnames)) != len(fieldnames):
         raise CompanyError("El CSV contiene columnas duplicadas")
     inventory, cash = [], []
+    company_data = {}
+    information_ids = set()
     inventory_ids, cash_ids = set(), set()
     opening_count = 0
     for line, row in enumerate(_rows(reader), 2):
@@ -157,6 +159,21 @@ def read_company(path: Path, mapping: dict | None = None) -> dict:
             raise CompanyError(f"Línea {line}: número de columnas incorrecto")
         kind = (row.get("tipo") or "").strip()
         identifier = (row.get("id") or "").strip()
+        if kind == "informacion":
+            section = (row.get("seccion") or "").strip()
+            if section not in {"metadatos", "perfil", "inventario", "finanzas", "ejecucion", "experiencia", "registro_propuestas", "secop_procesos_bandeja", "secop_contratos_referencia"}:
+                raise CompanyError(f"Línea {line}: sección empresarial desconocida")
+            if not identifier or (section, identifier) in information_ids:
+                raise CompanyError(f"Línea {line}: identificador de sección vacío o duplicado")
+            try:
+                record = json.loads(row.get("datos_json") or "")
+            except (ValueError, TypeError):
+                raise CompanyError(f"Línea {line}: datos empresariales inválidos") from None
+            if not isinstance(record, dict):
+                raise CompanyError(f"Línea {line}: datos empresariales inválidos")
+            information_ids.add((section, identifier))
+            company_data.setdefault(section, []).append({"id": identifier, "data": record})
+            continue
         if kind == "inventario":
             identifiers = inventory_ids
         elif kind in {"real", "proyectado", "saldo_inicial"}:
@@ -166,10 +183,14 @@ def read_company(path: Path, mapping: dict | None = None) -> dict:
         if not identifier or identifier in identifiers:
             raise CompanyError(f"Línea {line}: identificador vacío o duplicado")
         identifiers.add(identifier)
-        try:
-            event_date = date.fromisoformat(row.get("fecha") or "").isoformat()
-        except ValueError:
-            raise CompanyError(f"Línea {line}: fecha inválida, use AAAA-MM-DD") from None
+        raw_date = row.get("fecha") or ""
+        if kind == "inventario" and not raw_date:
+            event_date = None
+        else:
+            try:
+                event_date = date.fromisoformat(raw_date).isoformat()
+            except ValueError:
+                raise CompanyError(f"Línea {line}: fecha inválida, use AAAA-MM-DD") from None
         description = (row.get("descripcion") or "").strip()
         if not description:
             raise CompanyError(f"Línea {line}: falta descripción")
@@ -200,4 +221,5 @@ def read_company(path: Path, mapping: dict | None = None) -> dict:
                       Decimal(opening["amountCop"]))
     return {"sha256": hashlib.sha256(original).hexdigest(), "inventory": inventory,
             "cashEvents": cash, "cashBalanceCop": str(balance) if balance is not None else None,
-            "mapping": "configurado" if mapping is not None else "columnas-v1", "mappingHash": mapping_hash, "limitations": ["El esquema requiere importes en COP y fechas AAAA-MM-DD"]}
+            "companyData": company_data,
+            "mapping": "configurado" if mapping is not None else "columnas-v1", "mappingHash": mapping_hash, "limitations": ["El esquema requiere importes en COP y fechas AAAA-MM-DD", "La fecha del inventario es desconocida cuando no aparece en la fuente"]}

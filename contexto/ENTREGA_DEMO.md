@@ -1,21 +1,21 @@
 # Presentación y demostración
 
-## Presentación (máximo 10 diapositivas)
-1. Problema y usuarios: proveedor eléctrico/electrónico, búsqueda y preparación manual.
-2. Proceso actual y costo: medir tiempo y errores, no inventar ahorros.
-3. Propuesta y límites: radar, histórico, optimización, borradores; no postulación.
-4. Flujo completo: demo con proceso real y CSV disponible.
-5. n8n: triggers, agente, OpenRouter temp 0, memoria, herramientas, nodos y guard.
-6. SDD: SPEC -> PLAN -> TASKS -> evidencias, justificar PostgreSQL, cliente delgado y separación de cálculo.
-7. Grounding y controles: fuentes, confirmación y errores.
-8. Evaluación: mostrar criterios y pruebas reales, métricas de ML sólo si validadas.
-9. Limitaciones: cobertura histórica, caja tentativa, datos faltantes, fallback, futuro.
-10. Equipo y enlaces: completar nombres/reparto/repo/demo reales, no inventarlos.
+## Presentación
 
-Crear `Presentacion.pdf` y fuente editable (p.ej. Presentacion.tex o pptx) en raíz, no exceder 10.
+`Presentacion.py` genera `Presentacion.pdf`, diez diapositivas con estado y límites a fecha 2026-11-30. No mostrar probabilidades ni capacidades de producción no probadas. La presentación destaca el proceso `CO1.REQ.4431013` en estado Borrador y el origen sintético de los datos empresariales.
 
-## Demo de 10 min
-0:00–1:00 inicio/alertas y estado ingesta; 1:00–2:30 chat sobre proceso y segundo turno; 2:30–3:00 nueva sesión aislada; 3:00–4:00 consulta real CSV/DB con raw; 4:00–5:30 patrones y escenarios; 5:30–6:30 borrador y estimación/fallback; 6:30–7:30 intento sin confirmación (sin POST y DB intacta); 7:30–8:30 confirmación y recibo/consulta persistida; 8:30–9:30 descarga en Streamlit; 9:30–10:00 límites. Preparar histórico previamente por schedules, no fingir ingesta live instantánea. Mostrar timestamp y datos reales. Tener backup de evidencias de ejecuciones reales, si API falla explicar y diferenciar cache de vivo. Ensayar y ajustar al tiempo.
+## Demo de 10 minutos
 
-## Rúbrica
-30% problema/propuesta, 30% sistema funcionando, 20% SDD/ingeniería, 20% presentación/defensa. No sacrificar MVP por ML. Checklist final: repositorio limpio, .env.example, import de workflows, versiones, instrucciones, >=2 skills, evidencias por tarea, presentación PDF y fuente, demo, links y miembros reales.
+1. **0:00–1:00 · Estado del sistema:** muestra servicios activos y aclara qué workflows se verificaron en el n8n local.
+2. **1:00–2:30 · Verificación:** en Radar, ingresa `CO1.REQ.4431013`; revisa estado `Borrador`, fechas nulas y bloqueo para presentación.
+3. **2:30–4:00 · Datos empresariales:** muestra las tres dimensiones y la etiqueta sintética. Señala que no hay experiencia exacta para el UNSPSC y que los cortes de liquidez no equivalen a caja.
+4. **4:00–5:30 · Comparables:** presenta el período, UNSPSC, tipo y conteos agregados; explica que son estadísticas de procesos, no una probabilidad de ganar.
+5. **5:30–7:30 · Expediente:** descarga PDF, DOCX, XLSX y ZIP; abre la hoja Pendientes, la evidencia y el manifiesto de hashes.
+6. **7:30–9:00 · Requisitos:** muestra que no hay pliegos cargados y qué documentación oficial debe agregarse para continuar.
+7. **9:00–10:00 · Límites y siguiente paso:** no se presenta una oferta; reemplazar datos ficticios y cargar pliegos oficiales antes de producir un borrador externo.
+
+Si el workflow n8n o la API pública no están disponibles durante la demo, usa capturas y evidencia guardada, identificándolas como evidencia previa o fixture. No simules una ejecución en vivo.
+
+## Rúbrica y cierre
+
+Conservar el límite de diez diapositivas y diez minutos. Presentar matriz, pruebas ejecutadas, workflows y evidencia; identificar las limitaciones de manera explícita. Los nombres del equipo y enlaces se agregan solo cuando el equipo los proporcione. No incluir `.env`, contraseñas, datos empresariales privados ni descargas masivas.

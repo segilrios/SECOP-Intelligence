@@ -1,13 +1,17 @@
 """SECOP Intelligence UI. Business services are accessed through n8n only."""
 import os
+import base64
+from datetime import datetime, timezone
+from hashlib import sha256
 from uuid import uuid4
 
 import requests
 import streamlit as st
 
-from processing.documents import (DocumentError, extract_pdf, identify_candidate_requirements, render_extraction_report,
+from processing.documents import (render_extraction_report,
                                   render_internal_scenario_xlsx, render_partial_draft_pdf,
-                                  render_partial_draft_docx, render_internal_draft_zip)
+                                  render_partial_draft_docx, render_internal_draft_zip,
+                                  render_proposal_packet_xlsx)
 
 
 BASE_URL = os.environ.get("N8N_BASE_URL", "http://n8n:5678/webhook/v1").rstrip("/")
@@ -47,13 +51,54 @@ if "session_id" not in st.session_state:
 
 def clear_draft():
     st.session_state.pop("draft", None)
+    st.session_state.pop("registration", None)
+    st.session_state.pop("registration_key", None)
+    st.session_state.pop("registration_receipt", None)
 
 
-chat_tab, alert_tab, radar_tab, company_tab, scenario_tab, documents_tab = st.tabs(["Chat", "Alertas", "Radar", "Empresa", "Escenario", "Documentos"])
+def clear_reviewer():
+    for key in ("review_auth", "review_expires_at", "registration", "registration_key",
+                "registration_receipt", "saved_registrations"):
+        st.session_state.pop(key, None)
+
+
+def reviewer_login(form_key):
+    with st.form(form_key, clear_on_submit=True):
+        password = st.text_input("Contraseña del aprobador local", type="password")
+        submitted = st.form_submit_button("Iniciar sesión")
+    if submitted:
+        result = call("POST", "/aprobacion-login", json={
+            "sessionId": st.session_state.session_id, "password": password})
+        if result and result.get("token"):
+            st.session_state.review_auth = result["token"]
+            st.session_state.review_expires_at = result.get("expiresAt")
+            st.rerun()
+
+
+def reviewer_logout():
+    result = call("POST", "/aprobacion-salir", json={
+        "sessionId": st.session_state.session_id, "sessionToken": st.session_state.review_auth})
+    clear_reviewer()
+    if result is None:
+        st.session_state.logout_unconfirmed = True
+    st.rerun()
+
+
+expires_at = st.session_state.get("review_expires_at")
+if expires_at and datetime.fromisoformat(expires_at) <= datetime.now(timezone.utc):
+    clear_reviewer()
+
+chat_tab, alert_tab, radar_tab, company_tab, scenario_tab, documents_tab, records_tab = st.tabs(
+    ["Chat", "Alertas", "Radar", "Empresa", "Escenario", "Documentos", "Registros"])
 with chat_tab:
     for message in st.session_state.messages:
         with st.chat_message(message["role"]):
             st.write(message["content"])
+            if message.get("warnings"):
+                st.warning(" · ".join(message["warnings"]))
+            if message.get("evidence"):
+                with st.expander("Evidencia"):
+                    st.json(message["evidence"])
     prompt = st.chat_input("Escribe tu consulta")
     if prompt:
         st.session_state.messages.append({"role": "user", "content": prompt})
@@ -61,12 +106,14 @@ with chat_tab:
             st.write(prompt)
         with st.chat_message("assistant"):
             with st.spinner("Consultando…"):
-                result = call("POST", "/chat", json={"sessionId": st.session_state.session_id,
+                result = call("POST", "/chat-control", json={"sessionId": st.session_state.session_id,
                                                       "chatInput": prompt, "requestId": str(uuid4())})
             if result:
                 output = result.get("output", "Respuesta incompleta")
                 st.write(output)
-                st.session_state.messages.append({"role": "assistant", "content": output})
+                st.session_state.messages.append({"role": "assistant", "content": output,
+                                                  "warnings": result.get("warnings", []),
+                                                  "evidence": result.get("evidence", [])})
                 if result.get("warnings"):
                     st.warning(" · ".join(result["warnings"]))
                 if result.get("evidence"):
@@ -89,7 +136,7 @@ with radar_tab:
     st.write("Últimos procesos publicados en SECOP II")
     if st.button("Consultar SECOP"):
         with st.spinner("Consultando fuente oficial…"):
-            data = call("GET", "/oportunidades")
+            data = call("GET", "/oportunidades-orquestadas")
         if data:
             st.session_state.radar_items = data.get("items", [])
             clear_draft()
@@ -100,34 +147,144 @@ with radar_tab:
                     st.write("Entidad:", item.get("entity") or "Desconocida")
                     st.write("Presupuesto COP:", item.get("budgetCop") or "No informado")
                     st.write("Estado en fuente:", item.get("sourceStatus") or "Desconocido")
+                    st.write("Vigencia:", item.get("vigency") or "Indeterminada")
+                    st.write("Fecha de recepción:", item.get("deadlineAt") or "No informada")
                     if item.get("sourceUrl"):
                         st.write(item["sourceUrl"])
                     st.json(item.get("raw", {}))
             if not data.get("items"):
                 st.info("La consulta no devolvió resultados.")
+    manual_process_id = st.text_input("O consultar un proceso por ID", key="manual_process_id",
+                                      placeholder="Ejemplo: CO1.REQ.4431013")
+    if st.button("Verificar y preparar expediente interno", key="prepare_by_process_id"):
+        if not manual_process_id.strip():
+            st.warning("Escribe el ID del proceso SECOP.")
+        else:
+            with st.spinner("Verificando el estado oficial, comparables y datos empresariales…"):
+                result = call("POST", "/borrador-orquestado", json={"processId": manual_process_id.strip()})
+            if result:
+                st.session_state.draft = result
+    if st.button("Preparar secciones narrativas para revisión", key="prepare_narrative_by_process_id"):
+        if not manual_process_id.strip():
+            st.warning("Escribe el ID del proceso SECOP.")
+        else:
+            with st.spinner("Comprobando vigencia, pliegos versionados y datos empresariales reales…"):
+                result = call("POST", "/borrador-orquestado", json={
+                    "processId": manual_process_id.strip(), "includeProposalSections": True})
+            if result:
+                st.session_state.draft = result
     opportunities = st.session_state.get("radar_items", [])
     choices = {f"{item.get('processId')} · {item.get('title') or 'Sin título'}": item.get("processId")
                for item in opportunities if item.get("processId")}
     if choices:
         selection = st.selectbox("Selecciona un proceso de la última consulta", list(choices), on_change=clear_draft)
         if st.button("Preparar borrador parcial"):
-            result = call("POST", "/borrador", json={"processId": choices[selection]})
+            result = call("POST", "/borrador-orquestado", json={"processId": choices[selection]})
+            if result:
+                st.session_state.draft = result
+        if st.button("Preparar secciones narrativas para revisión", key="prepare_narrative_from_radar"):
+            result = call("POST", "/borrador-orquestado", json={
+                "processId": choices[selection], "includeProposalSections": True})
             if result:
                 st.session_state.draft = result
     if st.session_state.get("draft"):
         with st.expander("Borrador parcial", expanded=True):
-            st.warning("Requiere verificación y revisión. Este borrador se conserva durante la sesión.")
+            if st.session_state.draft.get("vigency") != "vigente":
+                st.error("SECOP no confirma una oportunidad vigente. Este expediente es interno y no se puede presentar.")
+            else:
+                st.warning("Expediente interno; pliegos, habilitación y aprobación humana requieren revisión.")
             st.json(st.session_state.draft)
+            market = st.session_state.draft.get("historicalComparables") or {}
+            if market.get("status") == "ok":
+                contracts = market.get("contracts", {})
+                suppliers = contracts.get("topAwardedSuppliers", {})
+                monthly = contracts.get("monthlyAwards", {})
+                with st.expander("Adjudicatarios anteriores y evolución mensual", expanded=False):
+                    st.caption("Resumen SECOP agrupado por código UNSPSC y tipo de contrato. Es histórico descriptivo; no es recomendación ni predicción.")
+                    supplier_period = suppliers.get("period", {})
+                    st.write("Top adjudicatarios · período:", supplier_period.get("startInclusive"), "a", supplier_period.get("endExclusive"))
+                    st.caption("Fuente: " + str(suppliers.get("source") or "No informada"))
+                    if suppliers.get("aggregateRows"):
+                        st.dataframe(suppliers["aggregateRows"], hide_index=True, use_container_width=True)
+                    else:
+                        st.info("No hay adjudicatarios agregados para esta cohorte.")
+                    monthly_period = monthly.get("period", {})
+                    st.write("Serie mensual por fecha de firma · período:", monthly_period.get("startInclusive"), "a", monthly_period.get("endExclusive"))
+                    st.caption("Fuente: " + str(monthly.get("source") or "No informada"))
+                    if monthly.get("aggregateRows"):
+                        st.line_chart({row["month"]: row["contractCount"] for row in monthly["aggregateRows"]})
+                        st.dataframe(monthly["aggregateRows"], hide_index=True, use_container_width=True)
+                    else:
+                        st.info("No hay contratos con fecha de firma en el período.")
+            if "proposalSections" in st.session_state.draft:
+                st.subheader("Secciones narrativas para revisión")
+                narrative_status = st.session_state.draft.get("narrativeStatus", "pendiente")
+                if narrative_status == "blocked":
+                    st.warning("Generación bloqueada. Se muestra una plantilla vacía y no se invocó el modelo.")
+                else:
+                    st.warning("Contenido de apoyo; cada sección requiere revisión humana y no se puede enviar desde aquí.")
+                for section in st.session_state.draft.get("proposalSections", []):
+                    with st.expander(section.get("title") or section.get("id") or "Sección", expanded=True):
+                        if section.get("content"):
+                            st.write(section["content"])
+                        else:
+                            st.caption("Plantilla vacía; no se generó contenido.")
+                        if section.get("reason"):
+                            st.info(section["reason"])
+                        if section.get("sources"):
+                            st.write("Fuentes:", section["sources"])
+                        st.caption("Revisión humana: obligatoria")
             st.download_button("Descargar borrador parcial PDF", render_partial_draft_pdf(st.session_state.draft),
                                file_name="borrador_parcial_interno.pdf", mime="application/pdf")
             st.download_button("Descargar borrador parcial DOCX", render_partial_draft_docx(st.session_state.draft),
                                file_name="borrador_parcial_interno.docx",
                                mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+            st.download_button("Descargar evaluación interna XLSX", render_proposal_packet_xlsx(st.session_state.draft),
+                               file_name="evaluacion_interna.xlsx",
+                               mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
             st.download_button("Descargar paquete interno ZIP", render_internal_draft_zip(st.session_state.draft),
-                               file_name="borrador_parcial_interno.zip", mime="application/zip")
+                               file_name="expediente_interno_preparacion.zip", mime="application/zip")
+            st.subheader("Registrar para seguimiento")
+            st.caption("El registro conserva las brechas y no presenta una oferta en SECOP.")
+            if "review_auth" not in st.session_state:
+                reviewer_login("approval_login")
+            else:
+                if st.button("Cerrar sesión del aprobador"):
+                    reviewer_logout()
+                if "registration" not in st.session_state:
+                    if st.button("Preparar registro para revisión"):
+                        prepare_id = st.session_state.setdefault("registration_key", str(uuid4()))
+                        result = call("POST", "/aprobacion-preparar", json={
+                            "sessionId": st.session_state.session_id,
+                            "sessionToken": st.session_state.review_auth,
+                            "prepareId": prepare_id, "processId": st.session_state.draft["processId"]})
+                        if result:
+                            st.session_state.registration = result
+                            st.rerun()
+                else:
+                    registration = st.session_state.registration
+                    st.info("Revisa esta versión y sus datos faltantes antes de registrar.")
+                    st.json(registration["draft"])
+                    st.caption("La acción vence: " + registration["expiresAt"])
+                    if "registration_receipt" in st.session_state:
+                        st.success("Registro confirmado para seguimiento.")
+                        st.json(st.session_state.registration_receipt)
+                    else:
+                        checked = st.checkbox("He revisado el borrador parcial y confirmo su registro para seguimiento.")
+                        if st.button("Confirmar registro", disabled=not checked) and checked:
+                            result = call("POST", "/aprobacion-confirmar", json={
+                                "sessionId": st.session_state.session_id,
+                                "sessionToken": st.session_state.review_auth,
+                                "actionId": registration["actionId"], "proposalId": registration["proposalId"],
+                                "version": registration["version"], "contentHash": registration["contentHash"],
+                                "idempotencyKey": registration["idempotencyKey"], "confirmed": True})
+                            if result:
+                                st.session_state.registration_receipt = result
+                                st.session_state.pop("saved_registrations", None)
+                                st.rerun()
     if st.button("Comparar con inventario"):
         with st.spinner("Consultando SECOP y calculando afinidad…"):
-            data = call("GET", "/afinidad")
+            data = call("GET", "/afinidad-orquestada")
         if data:
             if data.get("synthetic"):
                 st.warning("La comparación usa datos empresariales ficticios")
@@ -143,10 +300,14 @@ with radar_tab:
                 with st.expander(f"{item.get('title') or 'Proceso sin título'} · {item.get('processId') or 'ID no disponible'}"):
                     st.write("Entidad:", item.get("entity") or "Desconocida")
                     st.write("Estado en fuente:", item.get("sourceStatus") or "Desconocido")
+                    st.write("Vigencia:", item.get("vigency") or "Indeterminada")
+                    st.write("Fecha de recepción:", item.get("deadlineAt") or "No informada")
                     if item.get("sourceUrl"):
                         st.write(item["sourceUrl"])
                     st.write("Afinidad relativa:", item.get("score") if item.get("score") is not None else "Desconocida")
                     st.write("Términos coincidentes:", ", ".join(item.get("sharedTerms", [])) or "Ninguno")
+                    st.write("Evaluación financiera, operativa y de experiencia (preliminar)")
+                    st.json(item.get("companyAssessment", {}))
                     st.json(item.get("raw", {}))
 with company_tab:
     st.write("Consulta del CSV empresarial configurado")
@@ -162,6 +323,18 @@ with company_tab:
             st.subheader("Caja")
             st.write("Saldo real calculado:", data.get("cashBalanceCop") or "Desconocido")
             st.dataframe(data.get("cashEvents", []), hide_index=True, use_container_width=True)
+            sections = data.get("companyData", {})
+            labels = {"perfil": "Perfil empresarial", "inventario": "Inventario original completo",
+                      "finanzas": "Registros financieros", "ejecucion": "Capacidad de ejecución",
+                      "experiencia": "Experiencia", "registro_propuestas": "Registro de propuestas",
+                      "secop_procesos_bandeja": "Bandeja SECOP", "secop_contratos_referencia": "Contratos de referencia"}
+            for section, label in labels.items():
+                records = sections.get(section, [])
+                if records:
+                    with st.expander(f"{label} · {len(records)} registros"):
+                        st.dataframe([item["data"] for item in records], hide_index=True, use_container_width=True)
+            if sections.get("metadatos"):
+                st.caption("Fuente: " + str(sections["metadatos"][0]["data"].get("sourceFile", "")))
             for limitation in data.get("limitations", []):
                 st.info(limitation)
     if st.button("Consultar calendario de caja"):
@@ -208,7 +381,7 @@ with scenario_tab:
         risk = st.number_input("Riesgo asumido entre 0 y 1", min_value=0.0, max_value=1.0, value=0.5, step=0.1)
         compare = st.form_submit_button("Comparar escenarios")
     if compare:
-        data = call("POST", "/escenarios", json={"direct": str(comparison_direct), "indirect": str(comparison_indirect),
+        data = call("POST", "/escenarios-orquestados", json={"direct": str(comparison_direct), "indirect": str(comparison_indirect),
             "contingencyRate": "0.05", "budget": str(comparison_budget), "minMargin": "0.10",
             "cash": str(comparison_cash) if comparison_cash_known else None, "strategy": comparison_strategy,
             "risk": str(risk) if risk_known else None, "priceCompetitiveness": price_criterion})
@@ -223,11 +396,21 @@ with documents_tab:
     st.write("Extraer texto de un PDF para revisión")
     uploaded = st.file_uploader("Documento PDF", type=["pdf"], help="Máximo 10 MB y 100 páginas")
     if uploaded:
-        try:
-            extraction = extract_pdf(uploaded.getvalue())
-        except DocumentError as exc:
-            st.error(str(exc))
+        content = uploaded.getvalue()
+        if len(content) > 10 * 1024 * 1024:
+            st.error("El PDF supera 10 MB")
+            result = None
         else:
+            document_hash = sha256(content).hexdigest()
+            if st.session_state.get("document_hash") != document_hash:
+                st.session_state.pop("document_result", None)
+                result = call("POST", "/documentos-orquestado", json={"contentBase64": base64.b64encode(content).decode("ascii")})
+                if result:
+                    st.session_state.document_result = result
+                    st.session_state.document_hash = document_hash
+            result = st.session_state.get("document_result")
+        if result:
+            extraction = result["extraction"]
             st.caption("SHA-256: " + extraction["sha256"])
             if extraction["warning"]:
                 st.warning(extraction["warning"])
@@ -235,7 +418,7 @@ with documents_tab:
                 with st.expander(f"Página {page['page']}"):
                     st.text(page["text"] or "Sin texto extraíble")
             if st.button("Buscar posibles requisitos"):
-                candidates = identify_candidate_requirements(extraction)
+                candidates = result["requirements"]
                 st.warning(candidates["warning"])
                 if candidates["candidates"]:
                     st.dataframe(candidates["candidates"], hide_index=True, use_container_width=True)
@@ -243,3 +426,45 @@ with documents_tab:
                     st.info("No se encontraron coincidencias con las reglas disponibles.")
             st.download_button("Descargar informe PDF", render_extraction_report(extraction),
                                file_name="informe_extraccion.pdf", mime="application/pdf")
+            process_id = st.text_input("ID del proceso importado", key="document_process_id")
+            if st.button("Registrar documento o adenda"):
+                if not process_id.strip():
+                    st.error("Indica el ID del proceso importado")
+                else:
+                    version = call("POST", "/documentos-versionar", json={
+                        "processId": process_id.strip(), "contentBase64": base64.b64encode(content).decode("ascii")})
+                    if version:
+                        if version.get("changed"):
+                            st.success(f"Documento registrado con versión {version['version']}. Los borradores anteriores requieren revisión.")
+                        else:
+                            st.info(f"El documento ya estaba registrado con versión {version['version']}.")
+
+with records_tab:
+    st.write("Borradores registrados para seguimiento")
+    if st.session_state.pop("logout_unconfirmed", False):
+        st.warning("No se confirmó el cierre en el servidor. La sesión vencerá automáticamente.")
+    if "review_auth" not in st.session_state:
+        reviewer_login("records_login")
+    else:
+        if st.button("Cerrar sesión", key="records_logout"):
+            reviewer_logout()
+        if st.button("Consultar registros"):
+            data = call("POST", "/aprobacion-registros", json={
+                "sessionId": st.session_state.session_id,
+                "sessionToken": st.session_state.review_auth,
+            })
+            if data is not None:
+                st.session_state.saved_registrations = data.get("items", [])
+        records = st.session_state.get("saved_registrations")
+        if records is not None:
+            if not records:
+                st.info("Todavía no hay borradores registrados.")
+            for record in records:
+                draft = record.get("draft", {})
+                title = draft.get("title") or draft.get("processId") or "Borrador"
+                with st.expander(f"{title} · {record.get('persistedAt', '')}"):
+                    st.caption("Recibo: " + str(record.get("receiptId", "")))
+                    st.json(draft)
+                    st.download_button("Descargar PDF", render_partial_draft_pdf(draft),
+                                       file_name="borrador_registrado.pdf", mime="application/pdf",
+                                       key="record-pdf-" + str(record.get("receiptId", "")))

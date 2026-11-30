@@ -120,3 +120,17 @@ def test_fetch_rejects_injection_before_network(monkeypatch):
     with pytest.raises(ValueError):
         fetch_page("not-allowed", "2025-01-01", "2025-02-01", 0, 2)
     assert calls == []
+
+
+def test_n8n_pages_resume_and_reject_stale_cursor(tmp_path):
+    from processing.historical import accept_page, page_state
+    window = (tmp_path, "p6dx-8zbt", "2025-01-01", "2025-02-01", 2)
+    assert page_state(*window)["offset"] == 0
+    first = accept_page(*window, 0, [{"id": 1}, {"id": 2}])
+    assert first["offset"] == 2
+    assert page_state(*window)["lastManifest"] == first["lastManifest"]
+    with pytest.raises(ValueError, match="cursor cambió"):
+        accept_page(*window, 0, [{"id": 1}, {"id": 2}])
+    last = accept_page(*window, 2, [{"id": 3}])
+    assert last["complete"] is True
+    assert last["offset"] == 3

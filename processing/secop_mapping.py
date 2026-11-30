@@ -50,7 +50,7 @@ def normalize_process(raw):
             "phase": raw.get("fase"), "status": raw.get("estado_del_procedimiento"),
             "published_at": _date(raw.get("fecha_de_publicacion_del")),
             "updated_at": _date(raw.get("fecha_de_ultima_publicaci")),
-            "deadline_at": None, "source_url": _url(raw.get("urlproceso"))}
+            "deadline_at": _date(raw.get("fecha_de_recepcion_de")), "source_url": _url(raw.get("urlproceso"))}
 
 
 def normalize_contract(raw):

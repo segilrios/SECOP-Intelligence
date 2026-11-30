@@ -1,32 +1,32 @@
 # TASKS — Orden de ejecución y evidencia
 
-Todas pendientes. T00–T08 garantizan el MVP académico; T09–T20 completan el alcance aprobado; T21–T22 cierran entrega. No saltar dependencias salvo ADR. AC12 puede quedar bloqueado con evidencia y fallback AC13 obligatorio.
+Estado al 2026-11-30: `PARCIAL` tiene implementación y evidencia focalizada, pero falta al menos una comprobación de integración; `BLOQUEADA` indica que la señal no se puede estimar con fuentes disponibles; `PENDIENTE` aún requiere trabajo. No se marca tarea completa por tener archivos. El usuario cambió el histórico masivo por consultas agregadas temporales acotadas, y el plan vigente sigue esa decisión. AC12 permanece bloqueado para probabilidad de ganar, con fallback AC13 obligatorio.
 
 | Estado/ID | Tarea | Dependencias | Entregable | AC | Evidencia de cierre |
 |---|---|---|---|---|---|
-| [ ] T00 | Alcance y fuentes | — | SPEC/PLAN/DECISIONS, inventario de fuentes, commit curso y pendientes | AC30 | Revisión en README y validación paquete; lista de bloqueos |
-| [ ] T01 | Infraestructura | T00 | Compose, .env, proxy, DB, migraciones, permisos y versiones fijadas | AC28,29 | docker compose config/ps; HTTPS e interno comprobados |
-| [ ] T02 | Contrato SECOP real | T01 | Metadatos, muestras y diccionario exacto de campos, joins, ofertas disponibles | AC08,11,12 | curl/HTTP status y JSON real, cardinalidad y cobertura |
-| [ ] T03 | Agente y contrato base | T01 | WF07 principal importable, OpenRouter temp 0, memoria, webhook y tool API | AC01–03 | POST real, 2 turnos y sesión nueva, ejecución tool |
+| [x] T00 | Alcance y fuentes | — | SPEC/PLAN/DECISIONS, inventario de fuentes, commit curso y pendientes | AC30 | README y matriz actualizados; el corte implementado se revisó y se guarda en Git |
+| [~] T01 | Infraestructura | T00 | Compose, .env, proxy, DB, migraciones, permisos y versiones fijadas | AC28,29 | Compose/servicios arriba; HTTPS HTTP 200 y TLS verificado con CA local. Restore aislado de `secop` probado en T21; CA no importada en NSS y no se probó restauración integral de n8n |
+| [~] T02 | Contrato SECOP real | T01 | Metadatos y campos allowlist; ofertas individuales no confirmadas | AC08,11,12 | Consulta real 2026-11-30: estado Borrador, categoría, tipo y campos oficiales; pliegos faltan |
+| [~] T03 | Agente y contrato base | T01 | Workflow activo con OpenRouter temp 0, memoria, webhook y tools API | AC01–03 | `chat-control` respondió HTTP 200 con Gemini 3.7 y guardó en `secop.evidence` una consulta de herramienta `empresa` con fuente sintética (11:50 UTC). Siguen pendientes multivuelta, sesión nueva y revisión de calidad |
 | [ ] T04 | CSV empresarial | T01 | Parser/mapeo, snapshot y read tools, fixtures y real si disponible | AC06,15 | hash original, ingestión válida/inválida, respuesta real |
 | [ ] T05 | UI mínima académica | T03,T04 | Streamlit chat, historial, grounding, estados, DNS interno | AC02,25,27,28 | capturas y respuestas real/timeout/sesión nueva |
 | [ ] T06 | Escritura comercial segura | T03,T04,T05 | acción pendiente, formulario, WF12, roles y idempotencia | AC21–23,32 | conteo antes/después, sin POST, replay, sesión ajena |
 | [ ] T07 | Reporte básico | T05,T06 | PDF generado en app con evidencia y registro | AC24,25 | PDF descargado y verificado; datos reales |
 | [ ] T08 | MVP académico integrado | T02–T07 | flujo funcional mínimo y matriz de cumplimiento | AC01–03,08,21–25,27–30 | demo breve real, pruebas HTTP, import y build |
-| [ ] T09 | Descarga automática histórica y vigente | T02,T01 | WF01/02, schedules, pagination, raw manifest, checkpoints | AC04,07 | arranque vacío, lotes, 429/caída y reanudación |
+| [~] T09 | Comparables históricos acotados | T02,T01 | Consulta 36 meses por UNSPSC/tipo, top 10 adjudicatarios y serie mensual agregada con caché <=24 h | AC04,07 ajustados | Query live con tipo en ambas fuentes: 670 procesos (667 No/3 Sí), 89 contratos por tipo en 31 meses; top 10 por cantidad/mediana/total; no se pide NIT/documento ni se baja histórico masivo |
 | [ ] T10 | Monitor automático | T04,T09 | WF03/04, hash, upsert, cuarentena, permisos, no manual | AC05–07,32 | archivo nuevo, duplicado, parcial, CSV inválido |
-| [ ] T11 | Comparables y patrones | T09,T10 | WF05, SQL/Python, clasificación semántica y versionamiento | AC09–11 | fixture estadístico y cohorte real con IDs |
-| [ ] T12 | Radar y vigencia | T11,T03 | WF06 filtros, ranking, estado y afinidad con CSV | AC08,09 | consulta bajo demanda y ejecución automática |
-| [ ] T13 | Pliegos/adendas | T12,T05 | WF08 extractor app, requisitos con página, versionado | AC14,20,32 | PDF textual, ilegible, adenda, inyección |
-| [ ] T14 | Viabilidad y caja | T04,T13 | WF09 matriz, stock, costos, histórico vs proyección y brechas | AC15,16 | fixture de recursos y caja; falta saldo/experiencia |
-| [ ] T15 | Predicción y fallback | T11,T02 | dataset ofertas, modelo, validación temporal, ficha; fallback si bloqueado | AC12,13 | splits, métricas reales o justificación ausencia + fallback probado |
+| [~] T11 | Comparables y patrones | T09,T10 | Conteos por cohorte, top adjudicatarios y serie mensual con fuente/período; ningún dataset masivo | AC09–11 | Top 10 y 31 buckets mensuales consultados live; siguen siendo señales descriptivas, no recomendación ni predicción |
+| [~] T12 | Radar y vigencia | T11,T03 | Ranking con estado y fecha oficial; no alertar sin `vigente` | AC08,09 | Consulta oficial real y workflow v4 activo probado; alertas autónomas y cadencia aún requieren validación |
+| [~] T13 | Pliegos/adendas | T12,T05 | Extractor, candidatos de requisito con página y versionado | AC14,20,32 | Pruebas con PDF; el registro SECOP consultado no enlaza pliegos y no hay documentos versionados en el proyecto |
+| [~] T14 | Viabilidad y caja | T04,T13 | Finanzas, capacidad y experiencia conectadas a evaluación; brechas visibles | AC15,16 | API real evalúa 9 cortes financieros, 50 filas de capacidad y 0 experiencias UNSPSC exactas; datos sintéticos, caja y elegibilidad reales pendientes |
+| [~] T15 | Predicción y fallback | T11,T02 | Validación de etiquetas; mostrar estadística descriptiva, `probability=null` | AC12 bloqueado, AC13 | 670 procesos en cohorte UNSPSC+tipo (667 No/3 Sí); adjudicatarios y valores agregados no implican que esta empresa gane; no hay etiquetas empresariales ni modelo validado |
 | [ ] T16 | Optimización | T14,T15 | WF10 motor decimal, escenarios y estrategias, constraints | AC16,17 | tests de cálculos, restricciones y ranking |
-| [ ] T17 | Formulación | T16,T13 | WF11 prompt estructurado, validación y borrador versionado | AC18,20 | propuesta con trazabilidad; cifra inconsistente rechazada |
-| [ ] T18 | Alertas y propuestas autónomas | T12,T17 | WF06/13/14, alertas dedupe, borradores parciales y stale | AC19,20 | ingesta->alerta visible; cambio/close invalida |
-| [ ] T19 | Dashboard completo | T05,T18 | inicio intuitivo, secciones, chat contextual, gráficas y alertas | AC19,25–27 | recorrido <=2 interacciones, errores español |
-| [ ] T20 | Documentos finales | T17,T19,T06 | PDF/DOCX/XLSX/ZIP, manifiesto, separación interno/externo | AC24,25 | abrir descargas, verificar contenido/hash y no fuga |
-| [ ] T21 | QA integral | T09–T20 | tests, seguridad, restauración, rendimiento y limpieza de secretos | AC01–30,32 | pytest, smoke, restart, backup y matriz con resultados |
-| [ ] T22 | Entrega y defensa | T21 | README reproducible, presentación y fuente, demo <=10 min | AC30,31 | repositorio, slides <=10, ensayo cronometrado y links |
+| [~] T17 | Formulación | T16,T13 | Expediente interno y contexto de propuesta trazable; no oferta pública sin vigencia/pliegos/datos reales | AC18,20 | Contexto narrativo incluye fuentes/período de adjudicatarios históricos solo como descripción; caso Borrador/sintético bloqueado, LLM no invocado |
+| [~] T18 | Alertas y propuestas autónomas | T12,T17 | Alertas deduplicadas solo con plazo confirmado; borradores parciales | AC19,20 | Ruta de borrador activa y probada; alertas con calendario/duplicados no completadas integralmente |
+| [~] T19 | Dashboard completo | T05,T18 | Entrada manual de ID, evaluación empresarial, adjudicatarios y serie mensual, secciones narrativas gateadas | AC19,25–27 | UI muestra top 10, métrica/periodo/fuente y curva mensual; oportunidad Borrador devuelve plantilla vacía. No hubo inspección visual |
+| [~] T20 | Documentos finales | T17,T19,T06 | PDF/DOCX/XLSX/ZIP interno con manifiesto, comparables, secciones y fuentes | AC24,25 | Pruebas offline verifican adjudicatarios/serie mensual en cuatro formatos y evidencia JSON; generación narrativa real no probada porque el gate bloquea el caso sintético |
+| [~] T21 | QA integral | T09–T20 | Suite, seguridad, restauración, rendimiento y limpieza de secretos | AC01–30,32 | 119 pruebas pasan; restore aislado igualó conteos en 20 tablas; dashboard/n8n UI HTTP 200 y HTTPS validado. Falta import NSS/Firefox y restauración integral de n8n |
+| [~] T22 | Entrega y defensa | T21 | README, matriz, presentación y demo <=10 min | AC30,31 | README/matriz/presentación reflejan la prueba real; PDF de 10 páginas validado. Falta ensayo final de la demo |
 
 ## Definición de terminado
 Por tarea: código/JSON revisado, pruebas ejecutadas, evidencia bajo evidencias/TXX, docs y contratos actualizados, no secretos, resultado real y limitaciones. No marcar cierre por existencia de archivos. Si integración falta, registrar BLOQUEADA y pruebas offline separadas.

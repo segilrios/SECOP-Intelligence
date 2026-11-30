@@ -11,8 +11,8 @@ for p in list((root/'schemas').glob('*.json')) + list((root/'config').glob('*.js
     json.loads(p.read_text(encoding='utf-8'))
 spec=(root/'SPEC.md').read_text()
 assert set(re.findall(r'\| (AC\d{2}) \|',spec)) == {f'AC{i:02}' for i in range(1,33)}
-assert len(re.findall(r'\[ \] T\d{2}',(root/'TASKS.md').read_text()))==23
+tasks = re.findall(r'\[[ xX~]\] (T\d{2})', (root/'TASKS.md').read_text())
+assert len(tasks) == 23 and set(tasks) == {f'T{i:02}' for i in range(23)}
 assert len(list((root/'prompts').glob('system_prompt_*.md')))==6
 assert len(list((root/'skills').glob('*/SKILL.md')))>=2
-assert not (root/'data/empresa/empresa.csv').exists()
-print('OK: estructura, JSON, 32 criterios, 23 tareas pendientes, 6 prompts y skills. No valida ejecución del producto.')
+print('OK: estructura, JSON, 32 criterios, 23 tareas, 6 prompts y skills. No valida ejecución del producto.')

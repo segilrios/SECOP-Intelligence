@@ -20,4 +20,21 @@
 | 6 demo <=10 min | AC31 | T22 ensayo, memoria, consulta real, confirmación, diferenciador, descarga |
 | 7 evaluación 30/30/20/20 | negocio/sistema/SDD/defensa | T08,T21,T22 matriz final y resultados |
 
-Cobertura de diseño no significa cumplimiento ejecutado; todos los criterios pendientes al crear el paquete.
+## Estado de evidencia — corte 2026-11-30
+
+| Requisito | Estado actual | Evidencia / límite |
+|---|---|---|
+| Estado y cierre oficial antes de preparar | Parcial | Consulta puntual SECOP y workflow local v4: `CO1.REQ.4431013` respondió `Borrador`, sin fechas de publicación/recepción; el paquete queda bloqueado. El registro consultado enlaza al login genérico y no incluye enlaces de pliegos. |
+| Datos financieros, operativos y experiencia | Parcial | Evaluación live consume las tres secciones: 9 registros financieros y 50 filas operativas vigentes en 2026-11; 0 experiencias con UNSPSC `92121504`. El snapshot es sintético, no acredita caja ni capacidad real. |
+| Comparables SECOP | Parcial | Ventana 2023-11-30–2026-11-30 por UNSPSC y tipo aplicado a procesos/contratos: 670 procesos (667 No/3 Sí), 89 contratos, top 10 proveedor_adjudicado agregado sin documento y 31 meses activos con conteo/mediana/total. Caché <=24 h; sin filas crudas. |
+| Probabilidad de ganar | Bloqueado con fallback | No hay oferta individual ni resultado ligado a esta empresa. Adjudicatarios y volúmenes históricos son descriptivos, no recomendación ni predicción. Se mantiene `probability=null`. |
+| Pliegos y requisitos | Parcial | Extractor identifica candidatos con página y hash. Para la oportunidad consultada no existe documento versionado/cargado; no se afirma cobertura de requisitos. |
+| Material interno | Parcial | PDF/DOCX/XLSX/ZIP se generaron desde la respuesta real del webhook; el manifiesto SHA-256 del ZIP coincide. Paquete demo en `data/outputs/interno/` con permisos `0600`. `submissionAllowed=false`; no es una postulación pública. |
+| Gate narrativo | Parcial | La ruta `includeProposalSections=true` bloqueó el caso Borrador/sintético y devolvió cinco secciones vacías, tres brechas y `modelInvoked=false`; cero tokens consumidos. Las pruebas offline confirman propagación a PDF/DOCX/XLSX/ZIP. Falta una oportunidad vigente con datos reales y pliegos versionados para probar redacción. |
+| Dashboard por ID | Parcial | HTTPS responde 200; la ruta manual llegó al workflow v4 activo y devolvió el expediente con evaluación, comparables y respuesta gateada. Dashboard/n8n UI respondieron HTTP 200; no se hizo inspección visual del dashboard. |
+| Histórico | Alcance ajustado | No se ejecuta descarga histórica completa por instrucción del usuario; se comparan cohortes de forma temporal y agregada. |
+| CA HTTPS del usuario | Parcial | CA copiada a `data/security/caddy-local-root.crt`; `curl --cacert` valida `https://localhost:8443` (HTTP 200, verificación 0). `certutil` no está disponible, por lo que falta importarla en NSS/Firefox del usuario. No se modifica el trust store global. |
+| Restauración y seguridad integral | Parcial | 119 pruebas pasan; el dump de `secop` se restauró en Postgres temporal y 20 conteos coinciden; HTTPS/TLS validado. Falta importar CA en Firefox/NSS del usuario y prueba de navegador. |
+| Git/entrega | Completado (corte 2026-11-30) | Commit selectivo; `.env`, contraseña, XLSX empresarial, CA, cachés y datos generados fuera del índice. |
+
+La cobertura del diseño no se presenta como cumplimiento ejecutado. Las tareas sin evidencia observada permanecen pendientes en `TASKS.md`.

@@ -54,9 +54,11 @@ def rank_opportunities(opportunities, inventory):
         ranked.append({"processId": opportunity.get("processId"), "title": opportunity.get("title"),
                        "entity": opportunity.get("entity"), "budgetCop": opportunity.get("budgetCop"),
                        "sourceUrl": opportunity.get("sourceUrl"),
-                       "sourceStatus": opportunity.get("sourceStatus"), "status": "desconocido",
+                       "sourceStatus": opportunity.get("sourceStatus"), "status": opportunity.get("status", "desconocido"),
+                       "officialPhase": opportunity.get("officialPhase"), "deadlineAt": opportunity.get("deadlineAt"),
+                       "vigency": opportunity.get("vigency", "indeterminada"),
                        "score": round(score, 4) if score is not None else None,
                        "sharedTerms": shared[:30], "raw": opportunity.get("raw", {})})
     ranked.sort(key=lambda item: (item["score"] is None, -(item["score"] or 0), item["processId"] or ""))
     return {"items": ranked, "method": "TF-IDF léxico con vocabulario manual limitado, versión 1",
-            "warning": "Afinidad orientativa, no probabilidad ni habilitación. La vigencia debe verificarse en SECOP."}
+            "warning": "Afinidad orientativa, no probabilidad ni habilitación. La elegibilidad requiere estado y pliegos oficiales vigentes."}

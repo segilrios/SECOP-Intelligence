@@ -9,6 +9,101 @@ from processing.api import app
 client = TestClient(app)
 
 
+def test_affinity_analysis_uses_supplied_records_and_requires_token(monkeypatch):
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "test-token")
+    payload = {"records": [{"id_del_proceso": "fixture-1", "nombre_del_procedimiento": "Cable"}],
+               "inventory": [{"description": "Cable eléctrico"}]}
+    assert client.post("/v1/analisis/afinidad", json=payload).status_code == 401
+    response = client.post("/v1/analisis/afinidad", headers={"X-Internal-Token": "test-token"}, json=payload)
+    assert response.status_code == 200
+    assert response.json()["items"][0]["processId"] == "fixture-1"
+    assert response.json()["items"][0]["score"] > 0
+
+
+def test_candidates_preserve_source_and_company_evidence(monkeypatch):
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "test-token")
+    payload = {
+        "ranking": {"items": [{"processId": "fixture-1", "score": 0.9,
+                               "vigency": "vigente",
+                               "raw": {"id_del_proceso": "fixture-1"}}], "method": "fixture"},
+        "company": {"sha256": "fixture-hash", "inventory": [], "synthetic": True},
+        "source": {"source": "fixture", "retrievedAt": "2026-01-01", "filters": {}},
+        "threshold": 0.7,
+    }
+    response = client.post("/v1/analisis/candidatos", headers={"X-Internal-Token": "test-token"}, json=payload)
+    assert response.status_code == 200
+    draft = response.json()["alerts"][0]["draft"]
+    assert draft["processId"] == "fixture-1"
+    assert draft["evidence"]["source"] == "fixture"
+    assert draft["syntheticCompany"] is True
+
+
+def test_prepared_draft_keeps_selected_source_record(monkeypatch):
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "test-token")
+    payload = {"record": {"id_del_proceso": "fixture-1"},
+               "company": {"sha256": "fixture-hash", "inventory": [], "synthetic": True},
+               "retrievedAt": "2026-01-01T00:00:00Z"}
+    response = client.post("/v1/analisis/borrador", headers={"X-Internal-Token": "test-token"}, json=payload)
+    assert response.status_code == 200
+    assert response.json()["processId"] == "fixture-1"
+    assert response.json()["evidence"]["raw"]["id_del_proceso"] == "fixture-1"
+    assert response.json()["prediction"]["probability"] is None
+
+
+def test_preparation_packet_blocks_draft_process_and_uses_company_and_comparable_evidence(monkeypatch):
+    import processing.proposal_packet
+
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "test-token")
+    monkeypatch.setenv("READ_DATABASE_URL", "")
+    monkeypatch.setattr(processing.proposal_packet, "query_comparables", lambda opportunity: {
+        "status": "ok", "filters": {"unspsc": "V1.92121504", "contractType": "Decreto 092 de 2017"},
+        "period": {"startInclusive": "2023-11-30", "endExclusive": "2026-11-30"},
+        "processes": {"uniqueProcessesWithLabel": 2916, "descriptiveAdjudicationShare": 0.1756,
+                      "source": "https://www.datos.gov.co/resource/p6dx-8zbt.json"},
+        "contracts": {"aggregateRows": [{"contractType": "Decreto 092 de 2017", "count": 89,
+                                          "medianCop": "5882040"}],
+                      "source": "https://www.datos.gov.co/resource/jbjy-vk9h.json"},
+        "prediction": {"probability": None, "reason": "Sin ofertas individuales ni validación temporal."},
+    })
+    payload = {
+        "record": {"id_del_proceso": "CO1.REQ.4431013", "nombre_del_procedimiento": "Vigilancia",
+                   "entidad": "Hospital de prueba", "estado_del_procedimiento": "Borrador",
+                   "precio_base": "76488939", "codigo_principal_de_categoria": "V1.92121504",
+                   "tipo_de_contrato": "Decreto 092 de 2017", "urlproceso": {"url": "https://community.secop.gov.co/STS/Users/Login/Index"}},
+        "company": {"sha256": "synthetic-hash", "mappingHash": "mapping-hash", "synthetic": True,
+                    "inventory": [], "cashBalanceCop": None,
+                    "companyData": {"finanzas": [{"data": {"periodo_mes": "2026-11", "estado_corte": "Vigente",
+                                                              "liquidez_disponible_cop": "10000000",
+                                                              "cuantia_maxima_proyecto_cop": "100000000"}}],
+                                    "ejecucion": [{"data": {"periodo_mes": "2026-11", "estado_disponibilidad": "Disponible",
+                                                              "cantidad_personas": 10, "rol_competencia": "Vigilancia"}}],
+                                    "experiencia": []}},
+        "retrievedAt": "2026-11-30T10:00:00+00:00",
+    }
+    response = client.post("/v1/analisis/borrador", headers={"X-Internal-Token": "test-token"}, json=payload)
+    assert response.status_code == 200
+    packet = response.json()
+    assert packet["packageType"] == "expediente_interno_de_preparacion"
+    assert packet["status"] == "blocked"
+    assert packet["vigency"] == "no_publicado"
+    assert packet["submissionAllowed"] is False
+    assert packet["companyAssessment"]["status"] == "demo_only"
+    assert packet["companyAssessment"]["dimensions"]["operationalCapacity"]["declaredPeopleAcrossRows"] == 10
+    assert packet["historicalComparables"]["contracts"]["aggregateRows"][0]["count"] == 89
+    assert packet["prediction"]["probability"] is None
+    assert packet["documentRequirements"]["status"] == "missing"
+    assert any("Borrador" in item for item in packet["missingFields"])
+
+
+def test_document_requirements_are_page_grounded(monkeypatch):
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "test-token")
+    payload = {"pages": [{"page": 2, "text": "El proveedor deberá entregar garantía de doce meses."}]}
+    assert client.post("/v1/documentos/requisitos", json=payload).status_code == 401
+    response = client.post("/v1/documentos/requisitos", headers={"X-Internal-Token": "test-token"}, json=payload)
+    assert response.status_code == 200
+    assert response.json()["candidates"][0]["page"] == 2
+
+
 def test_company_requires_token_and_marks_fixture(monkeypatch):
     monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "test-token")
     monkeypatch.setenv("COMPANY_DIR", str(Path(__file__).parent / "fixtures"))
@@ -40,6 +135,91 @@ def test_company_demo_end_to_end(monkeypatch, tmp_path):
     assert response.status_code == 200
     assert response.json()["synthetic"] is True
     assert response.json()["cashBalanceCop"] == "900000"
+
+
+def test_assistant_company_requires_explicit_synthetic_snapshot(monkeypatch, tmp_path):
+    from hashlib import sha256
+
+    content = (Path(__file__).parent / "fixtures" / "empresa_fixture.csv").read_bytes()
+    (tmp_path / "empresa_dummy.csv").write_bytes(content)
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "test-token")
+    monkeypatch.setenv("COMPANY_DIR", str(tmp_path))
+    monkeypatch.setenv("COMPANY_FILE", "empresa_dummy.csv")
+    headers = {"X-Internal-Token": "test-token"}
+    assert client.get("/v1/empresa-asistente", headers=headers).status_code == 403
+    monkeypatch.setenv("ASSISTANT_SYNTHETIC_COMPANY_SHA256", sha256(content).hexdigest())
+    response = client.get("/v1/empresa-asistente", headers=headers)
+    assert response.status_code == 200
+    assert response.json()["synthetic"] is True
+    assert len(response.json()["sampleInventory"]) <= 5
+    assert "companyData" not in response.json()
+
+
+def test_assistant_tool_records_evidence_for_request_and_session(monkeypatch, tmp_path):
+    from hashlib import sha256
+    import processing.agent_evidence
+
+    content = (Path(__file__).parent / "fixtures" / "empresa_fixture.csv").read_bytes()
+    (tmp_path / "empresa_dummy.csv").write_bytes(content)
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "test-token")
+    monkeypatch.setenv("COMPANY_DIR", str(tmp_path))
+    monkeypatch.setenv("COMPANY_FILE", "empresa_dummy.csv")
+    monkeypatch.setenv("INGEST_DATABASE_URL", "test-database")
+    monkeypatch.setenv("ASSISTANT_SYNTHETIC_COMPANY_SHA256", sha256(content).hexdigest())
+    saved = []
+    monkeypatch.setattr(processing.agent_evidence, "store_evidence", lambda *args: saved.append(args))
+    session_id, request_id = uuid4(), uuid4()
+    params = {"sessionId": str(session_id), "requestId": str(request_id)}
+    assert client.get("/v1/asistente/empresa", params=params).status_code == 401
+    response = client.get("/v1/asistente/empresa", headers={"X-Internal-Token": "test-token"}, params=params)
+    assert response.status_code == 200
+    assert saved[0][1:4] == (session_id, request_id, "empresa")
+    assert saved[0][-1] == response.json()
+
+
+def test_approval_verification_requires_internal_token(monkeypatch):
+    import processing.approval
+
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "test-token")
+    monkeypatch.setenv("APPROVAL_DATABASE_URL", "test-database")
+    monkeypatch.setenv("APPROVER_PASSWORD_HASH", "test-hash")
+    monkeypatch.setattr(processing.approval, "check_registration_access",
+                        lambda *args: {"authenticated": True, "processStored": False})
+    payload = {"sessionId": str(uuid4()), "sessionToken": "x" * 43,
+               "prepareId": str(uuid4()), "processId": "CO1.REQ.123"}
+    assert client.post("/v1/aprobacion/verificar", json=payload).status_code == 401
+    response = client.post("/v1/aprobacion/verificar", headers={"X-Internal-Token": "test-token"}, json=payload)
+    assert response.json() == {"authenticated": True, "processStored": False}
+
+
+def test_approval_does_not_coerce_confirmation_from_string(monkeypatch):
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "test-token")
+    payload = {"sessionId": str(uuid4()), "sessionToken": "x" * 43, "actionId": str(uuid4()),
+               "proposalId": str(uuid4()), "version": 1, "contentHash": "a" * 64,
+               "confirmed": "true", "idempotencyKey": str(uuid4())}
+    response = client.post("/v1/aprobacion/confirmar", headers={"X-Internal-Token": "test-token"}, json=payload)
+    assert response.status_code == 422
+
+
+def test_registration_history_and_logout_require_session(monkeypatch):
+    import processing.approval
+
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "test-token")
+    monkeypatch.setenv("APPROVAL_DATABASE_URL", "test-database")
+    monkeypatch.setenv("APPROVER_PASSWORD_HASH", "test-hash")
+    received = []
+    monkeypatch.setattr(processing.approval, "list_registrations",
+                        lambda *args: received.append(args) or [{"receiptId": "fixture"}])
+    monkeypatch.setattr(processing.approval, "logout",
+                        lambda *args: received.append(args) or {"signedOut": True})
+    session = uuid4()
+    payload = {"sessionId": str(session), "sessionToken": "x" * 43}
+    assert client.post("/v1/aprobacion/registros", json=payload).status_code == 401
+    headers = {"X-Internal-Token": "test-token"}
+    assert client.post("/v1/aprobacion/registros", headers=headers, json=payload).json()["items"][0]["receiptId"] == "fixture"
+    assert received[0][2] == session
+    assert client.post("/v1/aprobacion/salir", headers=headers, json=payload).json()["signedOut"] is True
+    assert received[1][1] == session
 
 
 def test_cash_api_keeps_actual_and_projected_separate(monkeypatch, tmp_path):
@@ -217,7 +397,7 @@ def test_radar_worker_requires_own_token_and_triggers_partial_drafts(monkeypatch
     monkeypatch.setenv("COMPANY_FILE", "empresa_dummy.csv")
     monkeypatch.setenv("AFFINITY_THRESHOLD", "0")
     monkeypatch.setattr("processing.api.latest_processes", lambda limit: {
-        "items": [{"processId": "a", "title": "Disyuntor", "raw": {}}],
+        "items": [{"processId": "a", "title": "Disyuntor", "vigency": "vigente", "raw": {}}],
         "source": "fixture", "retrievedAt": "2026-01-01", "filters": {"limit": limit}})
     seen = []
     def persist(url, candidates, snapshot):
@@ -264,7 +444,9 @@ def test_automatic_pipeline_uses_the_same_verified_batch(monkeypatch, tmp_path):
     monkeypatch.setenv("COMPANY_FILE", "empresa_dummy.csv")
     monkeypatch.setenv("SECOP_SAMPLE_DIR", str(tmp_path))
     monkeypatch.setenv("AFFINITY_THRESHOLD", "0")
-    raw = {"id_del_proceso": "fixture", "nombre_del_procedimiento": "Disyuntor"}
+    raw = {"id_del_proceso": "fixture", "nombre_del_procedimiento": "Disyuntor",
+           "estado_del_procedimiento": "Publicado", "fecha_de_publicacion_del": "2026-01-01T00:00:00",
+           "fecha_de_recepcion_de": "2030-01-01T00:00:00"}
     fake_source = {"items": [{"processId": "fixture", "title": "Disyuntor", "raw": raw}],
                    "source": "https://www.datos.gov.co/resource/p6dx-8zbt.json",
                    "retrievedAt": "2026-01-01T00:00:00+00:00", "filters": {"limit": 1}}

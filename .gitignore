@@ -9,11 +9,13 @@ __pycache__/
 *.sqlite
 .streamlit/secrets.toml
 data/empresa/*
+data/security/**
 !data/empresa/README.md
 data/raw/**
 data/incoming/**
 data/processed/**
 data/rejected/**
+data/documents/**
 data/outputs/**
 data/logs/**
 !data/**/.gitkeep

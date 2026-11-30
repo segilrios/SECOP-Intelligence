@@ -1,7 +1,20 @@
-# T02 — Estado parcial
+# T02 — Contrato SECOP y chequeo oficial (parcial)
 
-Fecha: 2026-11-29. Consultas anónimas a metadatos y dos registros por dataset de SECOP II devolvieron HTTP exitoso. Procesos `p6dx-8zbt` tiene 60 columnas y contratos `jbjy-vk9h` tiene 95, según metadatos obtenidos. Identificadores y campos relevantes observados incluyen `id_del_proceso`, `id_del_portafolio`, `precio_base`, `fecha_de_publicacion_del`, `id_contrato` y `proceso_de_compra`.
+Fecha: 2026-11-30. Verificación anónima a los metadatos y recursos de datos.gov.co.
 
-La consulta acotada `latest_processes(2)` devolvió dos registros, `CO1.REQ.9634508` y `CO1.REQ.10079086`, el 2026-11-29T16:38:19Z. La vigencia de estos procesos permanece desconocida y debe comprobarse en la fuente.
+## Evidencia
 
-El enlace entre portafolio y proceso de compra, la cardinalidad, los datos de ofertas y sus etiquetas no han sido verificados. No se ha iniciado descarga histórica ni se conservan los datos personales de las muestras.
+- Dataset de procesos `p6dx-8zbt`: se confirmaron los campos `estado_del_procedimiento`, `fase`, `fecha_de_publicacion_del`, `fecha_de_ultima_publicaci`, `fecha_de_recepcion_de`, `codigo_principal_de_categoria`, `adjudicado`, `fecha_adjudicacion`, `valor_total_adjudicacion` y conteos de respuestas.
+- Dataset de contratos `jbjy-vk9h`: se confirmaron `codigo_de_categoria_principal`, `tipo_de_contrato`, `fecha_de_firma` y `valor_del_contrato`.
+- El campo de fecha de recepción alimenta `deadline_at` y la vigencia mostrada por el dashboard. Consultas y persistencia usan una lista fija de campos que excluye identificaciones, nombres y datos bancarios de proveedores.
+- Consulta exacta por `id_del_proceso='CO1.REQ.4431013'`: existe; estado `Borrador`; categoría `V1.92121504`; tipo `Decreto 092 de 2017`; presupuesto `76488939`; sin fecha/fase publicadas en el registro; URL es el login genérico.
+
+## Resultado
+
+`processing.secop.process_by_id` ejecuta el chequeo puntual actual y `present_processes` devuelve `vigency=no_publicado`. Una oportunidad sin fecha/estado concluyente queda `indeterminada`; la afinidad no crea alerta para una oportunidad que no tenga `vigente` confirmado.
+
+La fuente pública no entrega enlaces de pliegos para este registro. No se afirma que los requisitos oficiales estén completos.
+
+## Pendiente
+
+Probar la consulta exacta desde el workflow importado al n8n local y adjuntar documentos oficiales cuando estén disponibles.

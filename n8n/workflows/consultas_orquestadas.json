@@ -1,0 +1,429 @@
+{
+  "name": "SECOP consultas empresariales",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "v1/empresa",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "empresa-trigger",
+      "name": "Empresa · Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "secop-empresa"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://processing:8000/v1/empresa",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $json.headers['x-internal-token'] }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true,
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "id": "empresa-request",
+      "name": "Empresa · Processing",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode }}"
+        }
+      },
+      "id": "empresa-response",
+      "name": "Empresa · Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "id": "note-empresa",
+      "name": "Sección Empresa",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -220
+      ],
+      "parameters": {
+        "content": "## Empresa",
+        "height": 140,
+        "width": 320,
+        "color": 5
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "v1/alertas",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "alertas-trigger",
+      "name": "Alertas · Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        420
+      ],
+      "webhookId": "secop-alertas"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://processing:8000/v1/alertas",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $json.headers['x-internal-token'] }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true,
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "id": "alertas-request",
+      "name": "Alertas · Processing",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode }}"
+        }
+      },
+      "id": "alertas-response",
+      "name": "Alertas · Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        480,
+        420
+      ]
+    },
+    {
+      "id": "note-alertas",
+      "name": "Sección Alertas",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        200
+      ],
+      "parameters": {
+        "content": "## Alertas",
+        "height": 140,
+        "width": 320,
+        "color": 5
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "v1/caja",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "caja-trigger",
+      "name": "Caja · Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        840
+      ],
+      "webhookId": "secop-caja"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://processing:8000/v1/caja",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $json.headers['x-internal-token'] }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true,
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "id": "caja-request",
+      "name": "Caja · Processing",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        840
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode }}"
+        }
+      },
+      "id": "caja-response",
+      "name": "Caja · Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        480,
+        840
+      ]
+    },
+    {
+      "id": "note-caja",
+      "name": "Sección Caja",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        620
+      ],
+      "parameters": {
+        "content": "## Caja",
+        "height": 140,
+        "width": 320,
+        "color": 5
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "v1/escenario",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "escenario-trigger",
+      "name": "Escenario · Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        1260
+      ],
+      "webhookId": "secop-escenario"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://processing:8000/v1/escenario",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $json.headers['x-internal-token'] }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true,
+              "fullResponse": true
+            }
+          }
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify($json.body) }}"
+      },
+      "id": "escenario-request",
+      "name": "Escenario · Processing",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        1260
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode }}"
+        }
+      },
+      "id": "escenario-response",
+      "name": "Escenario · Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        480,
+        1260
+      ]
+    },
+    {
+      "id": "note-escenario",
+      "name": "Sección Escenario",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        1040
+      ],
+      "parameters": {
+        "content": "## Escenario",
+        "height": 140,
+        "width": 320,
+        "color": 5
+      }
+    }
+  ],
+  "connections": {
+    "Empresa · Webhook": {
+      "main": [
+        [
+          {
+            "node": "Empresa · Processing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Empresa · Processing": {
+      "main": [
+        [
+          {
+            "node": "Empresa · Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alertas · Webhook": {
+      "main": [
+        [
+          {
+            "node": "Alertas · Processing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alertas · Processing": {
+      "main": [
+        [
+          {
+            "node": "Alertas · Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Caja · Webhook": {
+      "main": [
+        [
+          {
+            "node": "Caja · Processing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Caja · Processing": {
+      "main": [
+        [
+          {
+            "node": "Caja · Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escenario · Webhook": {
+      "main": [
+        [
+          {
+            "node": "Escenario · Processing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escenario · Processing": {
+      "main": [
+        [
+          {
+            "node": "Escenario · Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}

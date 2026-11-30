@@ -13,7 +13,7 @@ def build_alert_candidates(ranking, company, source, threshold):
     for item in ranking.get("items", []):
         score = item.get("score")
         process_id = item.get("processId")
-        if score is None or score < threshold or not process_id:
+        if score is None or score < threshold or not process_id or item.get("vigency") != "vigente":
             continue
         raw_hash = sha256(json.dumps(item.get("raw", {}), ensure_ascii=False, sort_keys=True,
                                      separators=(",", ":")).encode("utf-8")).hexdigest()
@@ -26,7 +26,7 @@ def build_alert_candidates(ranking, company, source, threshold):
         alerts.append({"alertId": str(uuid5(NAMESPACE_URL, "secop-alert:" + version_key)),
                        "processId": process_id, "kind": "affinity", "versionKey": version_key,
                        "title": item.get("title"), "score": score, "draft": draft,
-                       "warning": "Posible afinidad. La vigencia y habilitación están por verificar."})
+                       "warning": "Posible afinidad con plazo oficial vigente; requisitos y habilitación siguen por verificar."})
     return alerts
 
 

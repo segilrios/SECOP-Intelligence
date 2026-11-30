@@ -1,0 +1,45 @@
+# T21 — QA, restauración y confianza HTTPS (parcial)
+
+Fecha: 2026-11-30.
+
+## Pruebas
+
+- Suite completa: `.venv/bin/python -m pytest -q` — **119 passed**, una advertencia de deprecación de `starlette`.
+- Compilación: `.venv/bin/python -m py_compile app/app.py processing/*.py` — pasó.
+- Validador del paquete: `python3 scripts/validar_paquete.py` — pasó.
+- JSON n8n: 25 archivos parseados correctamente; nueve son definiciones vigentes y dieciséis son referencias archivadas.
+- Escaneo local de patrones de secretos sobre fuentes versionables — 0 coincidencias. `gitleaks` no está instalado; no se instaló ninguna dependencia.
+- Integración activa: `SECOP oportunidades, radar y borradores v4` (58 nodos, ID `P102bXLHPuOmvwkt`) respondió 200 para `CO1.REQ.4431013`; la generación narrativa quedó bloqueada y devolvió cinco secciones vacías con `modelInvoked=false`. No se consumieron tokens en esa rama. Dashboard y UI n8n respondieron HTTP 200; no hubo inspección visual del dashboard. Detalle en T19/T20.
+- El agente `chat-control` respondió HTTP 200 con Gemini 3.7; `secop.evidence` registró una consulta de herramienta `empresa` con fuente sintética a las 11:50 UTC. Es una interacción única, no una validación multivuelta.
+
+## Restauración PostgreSQL
+
+Se hizo un `pg_dump` custom de la base `secop` a `/tmp/secop_restore_smoke_20261130.dump`, modo `0600`, 149.621 bytes, SHA-256 `131bb5bf997a9ad8100d7f336160219474b3423225af9a94bd9b35dce54672dc`. Se restauró con `pg_restore --exit-on-error` en un Postgres 16.9 desechable, aislado en tmpfs y sin puertos publicados. Los conteos de filas de las 20 tablas del esquema `secop` coincidieron. El contenedor temporal se eliminó; el volumen productivo no se modificó.
+
+La copia temporal contiene los datos locales de la base; no se incluyó en Git ni se copió a otro equipo. El backup fue creado para esta verificación.
+
+## CA local de Caddy
+
+- Certificado público: `data/security/caddy-local-root.crt` (no se versiona).
+- Sujeto/emisor: `CN=Caddy Local Authority - 2026 ECC Root`.
+- SHA-256: `77:3B:A6:59:8D:07:F0:F0:E7:CC:0E:22:FE:BF:B1:34:AA:FD:05:8C:38:51:79:2B:6F:5B:CB:55:39:3B:A4:BE`.
+- HTTPS se verificó con `curl --cacert data/security/caddy-local-root.crt https://localhost:8443/`: HTTP 200, TLS verify result 0.
+- `certutil` no está en PATH. El almacén NSS del usuario existe en `~/.local/share/pki/nssdb`; no se instaló ningún paquete global ni se tocó el trust store del sistema.
+
+Importación por terminal, cuando `certutil` esté disponible:
+
+```bash
+certutil -A \
+  -d "sql:$HOME/.local/share/pki/nssdb" \
+  -n "SECOP Intelligence Caddy Local Root 2026" \
+  -t "C,," \
+  -i data/security/caddy-local-root.crt
+certutil -L -d "sql:$HOME/.local/share/pki/nssdb" \
+  -n "SECOP Intelligence Caddy Local Root 2026"
+```
+
+También puede importarse en Firefox desde **Ajustes → Privacidad y seguridad → Certificados → Ver certificados → Autoridades → Importar** y marcar la confianza para identificar sitios web. Mozilla documenta las opciones de CA para Firefox en [Set up Certificate Authorities in Firefox](https://support.mozilla.org/en-US/kb/setting-certificate-authorities-firefox). Después de importar, reiniciar Firefox y abrir `https://localhost:8443`.
+
+## Límite
+
+La CA ya está extraída y el certificado valida TLS cuando se proporciona explícitamente; aún falta importarla al perfil NSS/Firefox del usuario y comprobarlo desde el navegador. La restauración probó la base `secop`; no fue una restauración completa del volumen n8n ni de credenciales cifradas.

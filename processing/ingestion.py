@@ -2,6 +2,7 @@
 from uuid import uuid4
 
 import psycopg
+from psycopg.types.json import Jsonb
 
 
 def persist_company_snapshot(database_url: str, snapshot: dict, filename: str, *, verify_current=None) -> dict:
@@ -44,6 +45,10 @@ def persist_company_snapshot(database_url: str, snapshot: dict, filename: str, *
                         (version, event_id, event_date, amount_signed_cop, kind, description)
                         VALUES (%s, %s, %s, %s, %s, %s)""",
                         (version, event["id"], event["date"], event["amountCop"], kinds[event["kind"]], event["description"]))
+                for section, entries in snapshot.get("companyData", {}).items():
+                    for entry in entries:
+                        cur.execute("""INSERT INTO secop.company_record (version, section, record_id, payload)
+                            VALUES (%s, %s, %s, %s)""", (version, section, entry["id"], Jsonb(entry["data"])))
             cur.execute("UPDATE secop.proposal_draft SET status = 'stale' WHERE status IN ('partial', 'ready_review') AND company_version IS DISTINCT FROM %s", (version,))
             cur.execute("""UPDATE secop.pending_action SET status = 'invalidated'
                 WHERE status = 'pending' AND EXISTS (

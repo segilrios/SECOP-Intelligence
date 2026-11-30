@@ -1,53 +1,64 @@
-# SECOP Intelligence — Paquete de construcción v2
+# SECOP Intelligence
 
-**Estado: implementación parcial en curso. El MVP integrado todavía no se ha verificado.** Este repositorio es el punto de partida autocontenido para un agente local, no un sistema desplegado. Los archivos de contratos, SQL y fixtures son insumos iniciales, no evidencia de funcionamiento. No contiene el CSV real de la empresa ni credenciales.
+Aplicación local para consultar oportunidades SECOP II, contrastarlas con información empresarial y generar expedientes internos de revisión. No presenta ofertas en SECOP.
 
-## Estado de implementación local
+## Estado al 2026-11-30
 
-La aplicación inicial incluye consultas SECOP acotadas, un panel Streamlit, validación del CSV de ejemplo, simulación básica, descarga XLSX interna y extracción local de PDF. `data/empresa/empresa_dummy.csv` contiene datos ficticios y `data/empresa/empresa.csv` queda reservado para el archivo real. El parser valida un esquema explícito de columnas y admite un mapeo configurable para formatos UTF-8 compatibles. Los demás componentes de la especificación siguen pendientes o parciales, como se indica en `TASKS.md` y `evidencias/`. `Presentacion.pdf` es un borrador de diez diapositivas generado desde `Presentacion.py`.
+El camino de preparación por ID está integrado y comprobado en el n8n local, el servicio `processing` y el dashboard Streamlit. El workflow activo se llama `SECOP oportunidades, radar y borradores v4` (58 nodos, ID `P102bXLHPuOmvwkt`); v2 y v3 quedaron inactivos y conservan sus historiales. La instancia tiene nueve workflows activos y mantiene los inactivos anteriores con sus ejecuciones.
 
-El daemon Docker no es accesible para el usuario actual. La configuración de Compose pasó validación sintáctica, pero las imágenes, migraciones, workflows, HTTPS y recorridos integrados no se han probado. El almacenamiento atómico y un workflow inactivo permiten preparar muestras acotadas de SECOP. El descargador histórico tiene paginación, checkpoint y reintentos probados con fixtures. La descarga histórica real y la prueba en PostgreSQL del importador transaccional están pendientes. La carpeta `data/raw/secop/procesos` debe ser escribible por el usuario del contenedor antes de activar ese workflow. El agente OpenRouter es un workflow experimental inactivo con memoria temporal, requiere credencial y no se ha probado. El chat principal informa que todavía no está conectado. Los borradores del radar son parciales, se mantienen en la sesión y no habilitan acciones de aprobación. La sincronización empresarial y la función de confirmación son código inicial que requiere roles separados, activación y pruebas reales de transacciones y concurrencia antes de su uso. No existe interfaz de aprobación comercial activa.
+El dashboard permite escribir un ID SECOP en **Radar**. El flujo consulta el proceso actual, revisa estado/fase/fecha de recepción, carga los datos empresariales, consulta comparables agregados de 36 meses y entrega un expediente interno PDF/DOCX/XLSX/ZIP con evidencia y brechas. El resumen incluye adjudicatarios agregados y serie mensual, con período y fuente visibles; no recomienda proveedores ni predice adjudicación. Un botón separado solicita secciones narrativas; n8n solo llama a OpenRouter si hay oportunidad publicada y vigente, pliegos versionados con requisitos y página/hash, y datos empresariales reales. Si falla el gate, devuelve una plantilla vacía con motivos y `modelInvoked=false`.
 
-### Comprobaciones locales
+Caso consultado: `CO1.REQ.4431013`, servicios de vigilancia, UNSPSC `V1.92121504`, tipo `Decreto 092 de 2017`, presupuesto 76.488.939 COP. SECOP lo reporta como `Borrador`, sin fase, publicación o recepción informadas y con un enlace genérico al login. Por tanto, no está habilitado para presentar una oferta; el registro consultado no incluye enlaces a pliegos, lo cual no demuestra que no existan documentos publicados en otra sección de SECOP.
 
-Crear un entorno con `python3.12 -m venv .venv`, instalar `-r app/requirements.txt -r processing/requirements.txt pytest==8.3.5 httpx==0.28.1` con `.venv/bin/pip install` y ejecutar `.venv/bin/python -m pytest -q` y `.venv/bin/python -m py_compile app/app.py processing/*.py`. Para validar Compose sin contraseñas reales, ejecutar `POSTGRES_PASSWORD=example N8N_DB_PASSWORD=example INGEST_DB_PASSWORD=example READ_DB_PASSWORD=example N8N_ENCRYPTION_KEY=example INTERNAL_WEBHOOK_TOKEN=example docker compose config --quiet`.
+El CSV empresarial actual procede de un libro **sintético**. Finanzas, capacidad y experiencia se conectan a la evaluación automática, que queda marcada `demo_only`. Para el corte 2026-11 se usan 9 registros financieros y 50 registros operativos vigentes (85 personas sumadas entre filas; no representan cupos libres). Ningún rol corresponde a vigilancia física y no hay experiencia declarada con el UNSPSC exacto. No usar esos datos en una postulación real.
 
-### Preparación del stack
+Los comparables consultan solo agregados filtrados por código UNSPSC, tipo contractual y ventana temporal de 36 meses. El resumen se cachea por un máximo de 24 horas; no se descarga ni persiste el histórico masivo. El corte anterior por solo categoría tuvo 2.916 procesos etiquetados; la cohorte actual, que también filtra procesos por `tipo_de_contrato`, tiene 670 (667 `No`, 3 `Sí`) y 89 contratos del tipo. También se muestran los diez nombres más frecuentes de `proveedor_adjudicado` (sin documento de proveedor) y una serie por mes de firma con conteo, mediana y total; son resultados descriptivos, no recomendaciones. `prediction.probability` permanece `null`.
 
-1. Copiar `.env.example` a `.env` y configurar contraseñas únicas, clave de cifrado y token interno. El archivo `.env` está excluido de Git.
-2. Para el ejemplo sintético, establecer `COMPANY_FILE=empresa_dummy.csv`. La opción `empresa.csv` admite el esquema documentado en `data/empresa/README.md`. Si el archivo tiene otras columnas, crear `config/company_mapping.json` desde el ejemplo y ajustar el mapeo. Las convenciones de fecha e importes deben corresponder al esquema documentado.
-3. Con Docker autorizado, ejecutar `docker compose up -d --build`, abrir `http://localhost:5678` y crear el usuario administrador local de n8n. Importar y activar `n8n/workflow.json` y los workflows `empresa.json`, `afinidad.json`, `alertas.json`, `borrador.json`, `caja.json`, `escenario.json`, `escenarios.json` y `oportunidades.json` desde `n8n/workflows/`. Verificar cada ruta antes de usar el sistema.
-4. Abrir `https://localhost:8443`. Caddy emite una CA local, que debe instalarse como confiable en el cliente para validar HTTPS.
-5. La inicialización define cuentas PostgreSQL separadas para lectura, ingesta y la base de n8n. `READ_DATABASE_URL` configura la lectura de alertas, por ejemplo `postgresql://secop_read:<contraseña-codificada>@postgres:5432/secop`. Para ingesta se usa el usuario `secop_ingest`. Los caracteres especiales de la contraseña deben codificarse para URL. La sincronización automática necesita configurar `INGEST_DATABASE_URL` con la cuenta de ingesta, definir `INGEST_WORKER_TOKEN` distinto del token de lectura y verificar sus permisos. Los workflows `sincronizar_empresa.json` y `sincronizar_radar.json` están inactivos. El segundo prepara una muestra acotada, la importa y evalúa alertas sobre el mismo lote. Deben validarse transacciones, permisos y recuperación antes de activarlos. Las muestras anteriores que no declaran cobertura completa no se pueden importar. La función de confirmación necesita una identidad autenticada, rol de aprobación independiente y pruebas de concurrencia.
+## Recorrido de preparación
 
-El archivo `agente_openrouter.experimental.json` es un borrador de integración separado del chat principal. No configurarlo con información empresarial real ni activarlo hasta configurar la credencial, acordar el límite de gasto y comprobar compatibilidad de nodos, memoria y evidencia.
+1. Inicia los contenedores: `docker compose up -d --build`.
+2. Abre `https://localhost:8443` y entra a **Radar**.
+3. Escribe el ID del proceso y pulsa **Verificar y preparar expediente interno**.
+4. Revisa la vigencia, el resumen de finanzas/capacidad/experiencia, los comparables y los faltantes.
+5. Descarga PDF, DOCX, XLSX o ZIP. El manifiesto registra SHA-256 y `submissionAllowed=false`.
 
+El caso Borrador debe aparecer bloqueado. Para un proceso vigente, aún se requiere revisar pliegos/adendas, validar todos los requisitos y reemplazar el dataset sintético por información real antes de preparar una oferta.
 
-## Producto
-Sistema agéntico de inteligencia comercial para un proveedor de electrónica y electricidad en Colombia. Detecta licitaciones, suministros, servicios y proyectos; descarga y sincroniza datos históricos de SECOP II con una carpeta local automáticamente; extrae patrones, estima adjudicación si hay datos suficientes para validarlo y prepara propuestas técnicas y económicas según inventario, costos y flujo de caja. El usuario consulta y refina mediante chat web HTTPS; recibe alertas y borradores automáticos; revisa, confirma y descarga documentos. No presenta ofertas oficialmente.
+## Workflows
 
-## Arranque del agente
-1. Extraer el paquete; abrir la raíz `SECOP-Intelligence/` en el agente de desarrollo local.
-2. Leer `PROMPT_INICIAL.md`, `AGENTS.md`, `SPEC.md`, `PLAN.md`, `TASKS.md`, `DECISIONS.md` y `contexto/LINEAMIENTOS_ACADEMICOS.md`.
-3. Leer las especificaciones en `diseno/`, los prompts de ejecución en `prompts/` y las skills correspondientes.
-4. Revisar referencias de Clase 10/11 siguiendo `contexto/REFERENCIAS.md` y el notebook original. No copiar el caso logístico ni la solución reservada al profesor.
-5. Colocar el CSV real en `data/empresa/empresa.csv`; configurar el mapeo real después de inspeccionar columnas. Si aún no existe, usar exclusivamente el fixture etiquetado de `tests/fixtures/` para pruebas.
-6. Copiar `.env.example` a `.env` y completar localmente; no subir secretos. Implementar tareas en orden, comenzando por T00. No activar descargas ilimitadas.
-7. Verificar este paquete con `python scripts/validar_paquete.py`. Después de implementar, ejecutar los tests y comandos documentados en `TASKS.md`.
+`radar_orquestado.json` concentra consulta de oportunidades, afinidad y preparación por ID. El dashboard llama `POST /webhook/v1/borrador-orquestado`; el caso `CO1.REQ.4431013` respondió HTTP 200 y quedó bloqueado por estado Borrador y empresa sintética. Con `includeProposalSections=true`, devolvió cinco secciones vacías, tres brechas y `modelInvoked=false`; esa ruta no consumió tokens. Los archivos fuente mantienen nueve definiciones en `n8n/workflows`; exports anteriores se guardan en `n8n/archivados/`. La instancia mantiene los workflows inactivos y su historial.
 
-## Lectura por objetivo
-| Archivo | Función |
-|---|---|
-| SPEC.md | Historias, requisitos, límites, criterios medibles |
-| PLAN.md | Diseño de servicios, separación de responsabilidades, riesgos |
-| TASKS.md | Dependencias, entregables, evidencia y definición de terminado |
-| DECISIONS.md | Decisiones P01–P30, E01–E05 y defaults |
-| diseno/ | Contratos, workflows, datos, modelos, optimización, UX, documentos y seguridad |
-| prompts/ | Instrucciones runtime independientes del agente desarrollador |
-| database/ | Borrador DDL para migraciones; revisar antes de aplicar |
-| tests/ | Matriz de aceptación, fixtures y smoke de webhook para sistema implementado |
-| contexto/ | Enunciado íntegro y referencias originales; documentos previos no normativos |
-| n8n/, app/, processing/ | Guías de construcción, no implementaciones terminadas |
+Asocia dentro de n8n las credenciales locales y configura `INGEST_DATABASE_URL`, `READ_DATABASE_URL` e `INGEST_WORKER_TOKEN`. Los JSON del repositorio no deben contener contraseñas ni tokens. Los workflows reemplazados en `n8n/archivados/` son solo referencia.
 
-## Entrega final exigida
-Crear `n8n/workflow.json` importable (agente principal) y JSON de cada dependencia, `app/app.py`, `app/requirements.txt`, `app/.env.example`, `Presentacion.pdf` y su fuente, además de tests, evidencias y documentación de arranque. El paquete no incluye esos entregables como si estuvieran terminados.
+El agente usa el modelo `google/gemini-3.7-flash` a través de la credencial OpenRouter ya guardada en n8n, con temperatura 0. `OPENROUTER_MODEL` permite cambiarlo localmente. OpenRouter documenta soporte de function calling para [Gemini 3.7 Flash](https://openrouter.ai/google/gemini-3.7-flash) y marca [Gemini 2.5 Flash](https://openrouter.ai/google/gemini-2.5-flash) como en retirada. La clave no se guarda en el workflow ni en Git.
+
+## Preparación local
+
+1. Copia `.env.example` a `.env` y configura valores secretos en el equipo local; no subas `.env`.
+2. Genera la contraseña de aprobación local con `scripts/configurar_aprobador.py`; protege `.env` y `data/security/aprobador_inicial.txt` con permisos `0600`.
+3. Convierte el libro empresarial solo según `data/empresa/README.md`. El conversor no sustituye el original y los archivos empresariales no se versionan.
+4. Ejecuta `docker compose up -d --build`, confirma `docker compose ps` y revisa migraciones existentes antes de aplicar cambios sobre un volumen con datos.
+5. El proxy Caddy genera una CA local. El certificado está en `data/security/caddy-local-root.crt`. HTTPS en `https://localhost:8443` respondió HTTP 200 y verificó TLS al pasarle ese certificado a `curl`. No está importado aún en el perfil NSS: `certutil` no está instalado. Consulta `evidencias/T21/README.md` para importarlo en Firefox/NSS del usuario; no se modifica el trust store global.
+
+## Verificación
+
+Con `.venv` preparado, ejecutar:
+
+```bash
+.venv/bin/python -m pytest -q
+.venv/bin/python -m py_compile app/app.py processing/*.py
+python3 scripts/validar_paquete.py
+docker compose ps
+```
+
+Las evidencias por tarea están en `evidencias/`. Un expediente interno de demostración quedó en `data/outputs/interno/`; esa carpeta está excluida de Git. El paquete no es una oferta y `submissionAllowed=false`. Las tareas siguen parciales o bloqueadas donde faltan documentos oficiales, datos reales, importación de CA o restauración integral; revisar `TASKS.md` y `contexto/MATRIZ_CUMPLIMIENTO.md`.
+
+Último QA: `.venv/bin/python -m pytest -q` → 119 pruebas pasaron; `scripts/validar_paquete.py` y compilación pasaron. El backup/restore aislado de la base `secop` comparó conteos iguales en 20 tablas. n8n se recreó con `OPENROUTER_MODEL=google/gemini-3.7-flash`. Detalle en `evidencias/T21/README.md`.
+
+## Alcance y límites
+
+- Los puntajes de afinidad son orientativos y no prueban habilitación.
+- Las razones, importes y documentos deben estar sustentados por la fuente oficial o por registros empresariales verificados.
+- La fecha de cierre solo se considera confirmada cuando el campo oficial está presente y vigente.
+- No hay datos de oferta a nivel de participante para estimar probabilidad empresarial de adjudicación.
+- Las aprobaciones registran seguimiento interno; el sistema no publica ni presenta ofertas.

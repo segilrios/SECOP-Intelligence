@@ -12,17 +12,39 @@ def partial_draft(opportunity, company_snapshot, source_result):
     raw = opportunity.get("raw") or {}
     fingerprint = sha256(json.dumps(raw, ensure_ascii=False, sort_keys=True,
                                     separators=(",", ":")).encode("utf-8")).hexdigest()
-    missing = ["Vigencia y fecha de cierre oficiales", "Pliegos, requisitos y adendas",
+    missing = ["Pliegos, requisitos y adendas",
                "Verificación de habilitación, experiencia y certificaciones",
                "Costos completos, condiciones de pago y capacidad de ejecución",
                "Revisión y aprobación humana"]
     if not company_snapshot.get("inventory"):
         missing.append("Inventario empresarial verificable")
+    vigency = opportunity.get("vigency", "indeterminada")
+    if vigency == "no_publicado":
+        missing.insert(0, "SECOP registra el proceso como Borrador; no presentar una oferta")
+    elif vigency == "indeterminada":
+        missing.insert(0, "Vigencia y fecha de cierre oficiales")
+    elif vigency != "vigente":
+        missing.insert(0, "El proceso figura cerrado o vencido en SECOP; no presentar una oferta")
+    assessment = opportunity.get("companyAssessment")
+    comparables = opportunity.get("historicalComparables")
+    official_check = opportunity.get("officialCheck") or {
+        "status": vigency, "sourceStatus": opportunity.get("sourceStatus"),
+        "officialPhase": opportunity.get("officialPhase"), "deadlineAt": opportunity.get("deadlineAt"),
+        "publishedAt": opportunity.get("publishedAt"), "source": source_result.get("source"),
+        "checkedAt": source_result.get("retrievedAt"),
+    }
+    prediction = (comparables or {}).get("prediction") if isinstance(comparables, dict) else None
     return {"draftId": str(uuid4()), "status": "partial", "processId": process_id,
             "title": opportunity.get("title"), "entity": opportunity.get("entity"),
             "budgetCop": opportunity.get("budgetCop"), "sourceStatus": opportunity.get("sourceStatus"),
             "sourceUrl": opportunity.get("sourceUrl"), "eligibility": "por_verificar",
-            "prediction": {"probability": None, "reason": "No hay un modelo validado"},
+            "vigency": vigency, "deadlineAt": opportunity.get("deadlineAt"),
+            "officialCheck": official_check,
+            "companyAssessment": assessment,
+            "historicalComparables": comparables,
+            "submissionAllowed": False,
+            "prediction": prediction or {"probability": None,
+                                         "reason": "No hay un modelo validado para estimar la probabilidad de adjudicación a la empresa."},
             "missingFields": missing, "companyVersion": company_snapshot["sha256"],
             "companyMappingHash": company_snapshot.get("mappingHash"),
             "syntheticCompany": company_snapshot.get("synthetic", False),
@@ -30,5 +52,6 @@ def partial_draft(opportunity, company_snapshot, source_result):
                          "filters": source_result["filters"], "recordId": process_id,
                          "rawSha256": fingerprint, "raw": raw},
             "createdAt": datetime.now(timezone.utc).isoformat(),
-            "limitations": ["Borrador sin persistencia ni autorización de aprobación",
-                            "No se ha evaluado la viabilidad técnica, legal ni financiera"]}
+            "limitations": ["Paquete interno de preparación; no se presenta una oferta ni se afirma habilitación",
+                            "Los datos empresariales sintéticos no acreditan la capacidad real de la empresa",
+                            "No hay acceso a pliegos o adendas publicados para este proceso"]}

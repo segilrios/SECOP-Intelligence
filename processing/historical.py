@@ -19,6 +19,23 @@ DATASETS = {
     "p6dx-8zbt": "fecha_de_publicacion_del",
     "jbjy-vk9h": "fecha_de_firma",
 }
+DATASET_FIELDS = {
+    "p6dx-8zbt": ",".join((
+        "id_del_proceso", "id_del_portafolio", "referencia_del_proceso", "entidad", "departamento_entidad",
+        "ciudad_entidad", "nombre_del_procedimiento", "descripci_n_del_procedimiento", "fase",
+        "fecha_de_publicacion_del", "fecha_de_ultima_publicaci", "fecha_de_recepcion_de",
+        "fecha_de_apertura_de_respuesta", "fecha_de_apertura_efectiva", "precio_base",
+        "modalidad_de_contratacion", "tipo_de_contrato", "codigo_principal_de_categoria",
+        "estado_del_procedimiento", "urlproceso", "adjudicado", "fecha_adjudicacion",
+        "valor_total_adjudicacion", "conteo_de_respuestas_a_ofertas", "proveedores_unicos_con", "numero_de_lotes",
+    )),
+    "jbjy-vk9h": ",".join((
+        "id_contrato", "proceso_de_compra", "nombre_entidad", "departamento", "ciudad",
+        "descripcion_del_proceso", "tipo_de_contrato", "modalidad_de_contratacion", "codigo_de_categoria_principal",
+        "estado_contrato", "valor_del_contrato", "fecha_de_firma", "fecha_de_inicio_del_contrato",
+        "fecha_de_fin_del_contrato", "urlproceso",
+    )),
+}
 
 
 class DownloadError(RuntimeError):
@@ -37,7 +54,8 @@ def fetch_page(dataset, start, end, offset, limit):
     if start != first.isoformat() or end != last.isoformat() or first >= last:
         raise ValueError("Ventana de fechas inválida")
     field = DATASETS[dataset]
-    params = {"$where": f"{field} >= '{start}T00:00:00' AND {field} < '{end}T00:00:00'",
+    params = {"$select": DATASET_FIELDS[dataset],
+              "$where": f"{field} >= '{start}T00:00:00' AND {field} < '{end}T00:00:00'",
               "$order": f"{field} ASC, :id ASC", "$offset": offset, "$limit": limit}
     url = f"https://www.datos.gov.co/resource/{dataset}.json?" + urlencode(params)
     with urlopen(Request(url, headers={"Accept": "application/json"}), timeout=30) as response:
@@ -182,3 +200,50 @@ def download_window(directory: Path, dataset: str, start: str, end: str, *, page
             _atomic_write(checkpoint, json.dumps(state, sort_keys=True).encode("utf-8"))
             written += 1
         return {**state, "pagesWritten": written}
+
+
+def page_state(directory: Path, dataset: str, start: str, end: str, page_size: int) -> dict:
+    """Read the next page cursor without fetching from the source."""
+    if dataset not in DATASETS or directory.is_symlink() or not directory.is_dir():
+        raise ValueError("Dataset o carpeta inválidos")
+    try:
+        first, last = date.fromisoformat(start), date.fromisoformat(end)
+    except (TypeError, ValueError):
+        raise ValueError("Fechas inválidas") from None
+    if first >= last or start != first.isoformat() or end != last.isoformat():
+        raise ValueError("Ventana de fechas inválida")
+    if not isinstance(page_size, int) or isinstance(page_size, bool) or not 1 <= page_size <= 500:
+        raise ValueError("Tamaño de página inválido")
+    checkpoint = directory / f"{dataset}_{start}_{end}.checkpoint.json"
+    if checkpoint.is_symlink():
+        raise DownloadError("Checkpoint simbólico no permitido")
+    state = {"dataset": dataset, "start": start, "end": end, "offset": 0, "complete": False}
+    if checkpoint.exists():
+        try:
+            saved = json.loads(_read_file(checkpoint))
+            if any(saved.get(field) != state[field] for field in ("dataset", "start", "end")):
+                raise ValueError("checkpoint incompatible")
+            if not isinstance(saved.get("offset"), int) or saved["offset"] < 0 or not isinstance(saved.get("complete"), bool):
+                raise ValueError("checkpoint inválido")
+            state = saved
+        except (ValueError, OSError, json.JSONDecodeError):
+            raise DownloadError("No se pudo leer el checkpoint") from None
+    return {**state, "pageSize": page_size, "dateField": DATASETS[dataset]}
+
+
+def accept_page(directory: Path, dataset: str, start: str, end: str, page_size: int,
+                expected_offset: int, rows: list[dict]) -> dict:
+    """Commit an n8n-fetched page if its cursor remains current under the window lock."""
+    page_state(directory, dataset, start, end, page_size)
+    if not isinstance(expected_offset, int) or isinstance(expected_offset, bool) or expected_offset < 0:
+        raise ValueError("Cursor inválido")
+    if not isinstance(rows, list) or len(rows) > page_size or any(not isinstance(row, dict) for row in rows):
+        raise ValueError("La página no es válida")
+    def accept(_dataset, _start, _end, offset, _limit):
+        if offset != expected_offset:
+            raise ValueError("El cursor cambió mientras se consultaba SECOP")
+        return rows
+    result = download_window(directory, dataset, start, end, page_size=page_size, max_pages=1, fetch=accept)
+    if result["pagesWritten"] == 0 and result["offset"] != expected_offset:
+        raise ValueError("El cursor cambió mientras se consultaba SECOP")
+    return result

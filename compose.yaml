@@ -8,6 +8,7 @@ services:
       N8N_DB_PASSWORD: ${N8N_DB_PASSWORD:?Configure N8N_DB_PASSWORD in .env}
       INGEST_DB_PASSWORD: ${INGEST_DB_PASSWORD:?Configure INGEST_DB_PASSWORD in .env}
       READ_DB_PASSWORD: ${READ_DB_PASSWORD:?Configure READ_DB_PASSWORD in .env}
+      APPROVAL_DB_PASSWORD: ${APPROVAL_DB_PASSWORD:-}
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./database/001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
@@ -17,6 +18,10 @@ services:
       - ./database/005_secop_ingest_permissions.sql:/docker-entrypoint-initdb.d/005_secop_ingest_permissions.sql:ro
       - ./database/006_alert_permissions.sql:/docker-entrypoint-initdb.d/006_alert_permissions.sql:ro
       - ./database/007_read_role.sh:/docker-entrypoint-initdb.d/007_read_role.sh:ro
+      - ./database/008_document_permissions.sql:/docker-entrypoint-initdb.d/008_document_permissions.sql:ro
+      - ./database/009_company_records.sql:/docker-entrypoint-initdb.d/009_company_records.sql:ro
+      - ./database/010_agent_evidence_permissions.sql:/docker-entrypoint-initdb.d/010_agent_evidence_permissions.sql:ro
+      - ./database/011_approval_auth.sh:/docker-entrypoint-initdb.d/011_approval_auth.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -31,6 +36,9 @@ services:
       INTERNAL_WEBHOOK_TOKEN: ${INTERNAL_WEBHOOK_TOKEN:?Configure INTERNAL_WEBHOOK_TOKEN in .env}
       COMPANY_DIR: /data/empresa
       COMPANY_FILE: ${COMPANY_FILE:-empresa.csv}
+      ASSISTANT_SYNTHETIC_COMPANY_SHA256: ${ASSISTANT_SYNTHETIC_COMPANY_SHA256:-}
+      APPROVAL_DATABASE_URL: ${APPROVAL_DATABASE_URL:-}
+      APPROVER_PASSWORD_HASH: ${APPROVER_PASSWORD_HASH:-}
       AFFINITY_THRESHOLD: ${AFFINITY_THRESHOLD:-70}
       INGEST_DATABASE_URL: ${INGEST_DATABASE_URL:-}
       READ_DATABASE_URL: ${READ_DATABASE_URL:-}
@@ -40,6 +48,7 @@ services:
       - ./config:/config:ro
       - ./data/raw/secop/procesos:/data/raw/secop/procesos
       - ./data/rejected:/data/rejected
+      - ./data/documents:/data/documents
     restart: unless-stopped
   n8n:
     image: docker.n8n.io/n8nio/n8n:1.93.0
@@ -53,12 +62,14 @@ services:
       INTERNAL_WEBHOOK_TOKEN: ${INTERNAL_WEBHOOK_TOKEN:?Configure INTERNAL_WEBHOOK_TOKEN in .env}
       INGEST_WORKER_TOKEN: ${INGEST_WORKER_TOKEN:-}
       GENERIC_TIMEZONE: America/Bogota
+      AFFINITY_THRESHOLD: ${AFFINITY_THRESHOLD:-70}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-google/gemini-3.7-flash}
       TZ: America/Bogota
       N8N_SECURE_COOKIE: 'false'
       N8N_BLOCK_ENV_ACCESS_IN_NODE: 'false'
       N8N_DIAGNOSTICS_ENABLED: 'false'
     ports:
-      - '127.0.0.1:5678:5678'
+      - '127.0.0.1:5679:5678'
     volumes:
       - n8n_data:/home/node/.n8n
     depends_on:

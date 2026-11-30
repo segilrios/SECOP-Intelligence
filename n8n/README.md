@@ -1,2 +1,39 @@
-# Implementación n8n — pendiente
-Construir `workflow.json` (WF07 agente) y `workflows/WFxx_*.json` según diseno/WORKFLOWS_N8N.md. Importar dependencias, remapear IDs, configurar credenciales, publicar y probar. No se incluye JSON falso o incompleto como workflow listo. Revisar Clase 10 y 11, no copiar dominio. Añadir evidencia de cada ejecución.
+# Workflows de n8n
+
+`workflows/` contiene únicamente las nueve definiciones que corresponden a los nueve workflows activos de la instancia local. El workflow de radar consolidado está activo como `SECOP oportunidades, radar y borradores v4` (ID `P102bXLHPuOmvwkt`, 58 nodos). v2 (ID `nEz5pEYDbkv6Uusy`) y v3 (ID `OfzB9HgUvAcmH1q6`) quedaron inactivos y conservan sus historiales. Las otras versiones inactivas tampoco se borraron; borrar un workflow en n8n también elimina su historial de ejecuciones.
+
+| Definición | Funciones agrupadas |
+|---|---|
+| `radar_orquestado.json` | Oportunidades SECOP, afinidad y expediente por ID; borrador narrativo opcional detrás de un gate. |
+| `consultas_orquestadas.json` | Empresa, alertas, caja y consultas de escenarios. |
+| `agente_orquestado.json` | Chat con memoria y herramientas internas de empresa y radar. |
+| `confirmacion_orquestada.json` | Ingreso, preparación, confirmación y consulta de registros para aprobación local. |
+| `escenarios_orquestados.json` | Evaluación de escenarios financieros. |
+| `documentos_orquestado.json` | Extracción de páginas y candidatos de requisito. |
+| `documentos_versionar.json` | Registro de documentos y adendas con hash y versión. |
+| `empresa_orquestada.json` | Lectura y sincronización del snapshot empresarial. |
+| `sincronizacion_orquestada.json` | Sincronización programada de empresa, muestra SECOP, ingesta y alertas. |
+
+Los exports que dejaron de ser definiciones vigentes se conservan en `archivados/`; sirven como referencia y no se deben importar encima de los flujos activos. La instancia conserva sus workflows inactivos y sus historiales. `archivados/agente_workflow_duplicado.json` conserva la copia anterior de `workflow.json`, duplicada por `agente_orquestado.json`.
+
+## Radar, expediente y gate narrativo
+
+El dashboard llama `POST /webhook/v1/borrador-orquestado`. Para el expediente evaluativo basta `processId`; para solicitar secciones narrativas envía `includeProposalSections: true`. El workflow consulta el ID exacto en SECOP y prepara evaluación empresarial, comparables acotados y documentos versionados.
+
+La rama narrativa solo invoca OpenRouter si SECOP confirma publicación y plazo vigente, la empresa es real y versionada con datos de finanzas/capacidad/experiencia, y existen pliegos versionados con requisitos que incluyan página y SHA-256. Si falla alguna condición, el workflow devuelve una plantilla de cinco secciones vacías con motivos, `modelInvoked=false` y `submissionAllowed=false`. Los renderers PDF/DOCX/XLSX/ZIP conservan secciones, brechas y fuentes. El borrador nunca se envía a SECOP y siempre requiere revisión humana.
+
+El caso probado `CO1.REQ.4431013` está en `Borrador` y usa datos empresariales sintéticos. La ruta devolvió HTTP 200, cinco secciones vacías y `modelInvoked=false`; por tanto, la prueba de la rama narrativa consumió cero tokens. No se declara una prueba de generación con pliegos reales.
+
+## OpenRouter
+
+El nodo `OpenRouter` del agente conserva el enlace a la credencial `OpenRouter account` de la instancia y temperatura 0. El modelo se lee de `OPENROUTER_MODEL`; en runtime y en Compose es `google/gemini-3.7-flash`. Su ficha documenta function calling mediante `tools` y `tool_choice`: [Gemini 3.7 Flash](https://openrouter.ai/google/gemini-3.7-flash). [Gemini 2.5 Flash](https://openrouter.ai/google/gemini-2.5-flash) aparece en retirada.
+
+La redacción narrativa usa la misma credencial almacenada en n8n, una llamada sin iteraciones, máximo 1.200 tokens, cero reintentos y temperatura 0. Nunca se copia la API key al JSON o al repositorio. El nodo junto a la credencial documenta el gate y los límites.
+
+## Consultas y límites
+
+La consulta histórica completa se retiró de los workflows. Los comparables usan consultas públicas agregadas de 36 meses por UNSPSC y tipo contractual cuando existe, y conservan estadísticas por no más de 24 horas. El resumen incluye top 10 `proveedor_adjudicado` por cantidad/mediana/total y serie mensual `date_trunc_ym(fecha_de_firma)`; no se solicita `documento_proveedor` ni se retienen filas crudas. Estos adjudicatarios son descriptivos y no recomendaciones. El contexto de propuesta lleva sus IDs de fuente, período y filtros con una advertencia explícita; el fallback conserva `probability=null` y no estima la posibilidad de que esta empresa gane.
+
+## Importación local
+
+Importa solo las nueve definiciones listadas en la tabla y asocia las credenciales locales de OpenRouter/PostgreSQL cuando aplique. Configura `INGEST_DATABASE_URL`, `READ_DATABASE_URL` e `INGEST_WORKER_TOKEN` según el README principal. Revisa primero las rutas y la configuración activa para evitar webhooks duplicados. Los JSON del repositorio no deben contener contraseñas ni tokens.

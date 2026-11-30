@@ -26,7 +26,13 @@ def _atomic_write(path: Path, content: bytes):
 def collect_sample(directory: Path, limit: int = 20) -> dict:
     if directory.is_symlink() or not directory.is_dir():
         raise ValueError("La carpeta de muestras no existe o es un enlace simbólico")
-    result = latest_processes(limit)
+    return save_sample(directory, latest_processes(limit))
+
+
+def save_sample(directory: Path, result: dict) -> dict:
+    """Persist the complete bounded response selected by the n8n workflow."""
+    if directory.is_symlink() or not directory.is_dir():
+        raise ValueError("La carpeta de muestras no existe o es un enlace simbólico")
     identifier = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S") + "-" + str(uuid4())
     raw = json.dumps(result, ensure_ascii=False, sort_keys=True).encode("utf-8")
     filename = f"{identifier}.json"

@@ -13,11 +13,21 @@ DECLARE
     proposal_row secop.proposal_draft%ROWTYPE;
     receipt_row secop.approved_proposal%ROWTYPE;
     new_receipt uuid;
+    source_process text;
 BEGIN
     IF p_confirmed IS DISTINCT FROM true OR p_session IS NULL OR p_action IS NULL
        OR p_proposal IS NULL OR p_version IS NULL OR p_hash IS NULL OR p_idempotency IS NULL THEN
         RAISE EXCEPTION 'Solicitud de confirmación incompleta';
     END IF;
+    SELECT process_id INTO source_process FROM secop.proposal_draft
+        WHERE proposal_id = p_proposal AND version = p_version;
+    IF NOT FOUND OR source_process IS NULL THEN
+        RAISE EXCEPTION 'Propuesta no disponible';
+    END IF;
+    -- Use the same locks as company synchronization, SECOP import and document versioning.
+    PERFORM pg_advisory_xact_lock(hashtext('secop-company-snapshot'));
+    PERFORM pg_advisory_xact_lock(hashtext('secop-ingest-p6dx-8zbt'));
+    PERFORM pg_advisory_xact_lock(hashtext('secop-document:' || source_process));
     SELECT * INTO action_row FROM secop.pending_action WHERE action_id = p_action FOR UPDATE;
     IF NOT FOUND OR action_row.session_id <> p_session OR action_row.proposal_id <> p_proposal
        OR action_row.version <> p_version OR action_row.content_hash <> p_hash
@@ -42,6 +52,10 @@ BEGIN
     IF NOT FOUND OR proposal_row.owner_session IS DISTINCT FROM p_session
        OR proposal_row.status <> 'ready_review' OR proposal_row.content_hash <> p_hash
        OR encode(public.digest(convert_to(proposal_row.content::text, 'UTF8'), 'sha256'), 'hex') <> p_hash
+       OR NOT EXISTS (SELECT 1 FROM secop.secop_process s WHERE s.process_id = source_process
+                       AND s.raw = proposal_row.content #> '{evidence,raw}')
+       OR proposal_row.document_version IS DISTINCT FROM
+          (SELECT d.sha256 FROM secop.source_document d WHERE d.process_id = source_process ORDER BY d.version DESC LIMIT 1)
        OR EXISTS (SELECT 1 FROM secop.proposal_draft p WHERE p.proposal_id = p_proposal AND p.version > p_version)
        OR (proposal_row.company_version IS NOT NULL AND NOT EXISTS
            (SELECT 1 FROM secop.company_snapshot c WHERE c.version = proposal_row.company_version AND c.status = 'valid')) THEN
