@@ -17,6 +17,7 @@ data/processed/**
 data/rejected/**
 data/documents/**
 data/outputs/**
+data/backups/**
 data/logs/**
 !data/**/.gitkeep
 models/
@@ -27,5 +28,6 @@ models/
 !data/processed/**/
 !data/rejected/**/
 !data/outputs/**/
+!data/backups/**/
 !data/logs/**/
 !data/**/.gitkeep
