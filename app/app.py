@@ -89,6 +89,9 @@ expires_at = st.session_state.get("review_expires_at")
 if expires_at and datetime.fromisoformat(expires_at) <= datetime.now(timezone.utc):
     clear_reviewer()
 
+if st.session_state.get("chat_offer_handoff"):
+    st.session_state.offer_process_id = st.session_state.pop("chat_offer_handoff")
+
 offer_tab, chat_tab, alert_tab, radar_tab, company_tab, scenario_tab, documents_tab, records_tab = st.tabs(
     ["Preparar oferta", "Chat", "Alertas", "Radar", "Empresa", "Escenario", "Documentos", "Registros"])
 with offer_tab:
@@ -159,6 +162,55 @@ with offer_tab:
     elif offer:
         st.info("Consulta el ID indicado para preparar sus archivos.")
 with chat_tab:
+    with st.expander("Buscar una oportunidad y preparar propuesta", expanded=True):
+        st.caption("Busca en los procesos recientes consultados en SECOP. Selecciona uno y autoriza la generación cuando estés listo.")
+        with st.form("chat_opportunity_search"):
+            chat_search = st.text_input("¿Qué oportunidad buscas?", placeholder="Ejemplo: vigilancia, salud o ID del proceso")
+            search_submitted = st.form_submit_button("Buscar oportunidades")
+        if search_submitted:
+            with st.spinner("Consultando oportunidades recientes…"):
+                search_result = call("GET", "/oportunidades-orquestadas")
+            if search_result is not None:
+                term = chat_search.strip().casefold()
+                items = search_result.get("items", [])
+                st.session_state.chat_opportunities = [item for item in items if isinstance(item, dict)
+                    and item.get("processId") and (not term or term in " ".join(str(item.get(key) or "")
+                    for key in ("title", "entity", "processId", "description")).casefold())]
+                st.session_state.chat_search_term = chat_search.strip()
+                st.session_state.pop("chat_generated_id", None)
+                st.session_state.chat_search_warning = search_result.get("warning")
+        if "chat_opportunities" in st.session_state:
+            if st.session_state.get("chat_search_warning"):
+                st.caption(str(st.session_state.chat_search_warning))
+            found = st.session_state.chat_opportunities
+            if not found:
+                st.info("No hay coincidencias en los procesos recientes consultados. Prueba otro término o usa un ID en Preparar oferta.")
+            else:
+                options = {str(item["processId"]): item for item in found}
+                selected_id = st.selectbox("Elige una oportunidad", list(options), key="chat_selected_opportunity",
+                    format_func=lambda value: value + " · " + str(options[value].get("title") or "Sin título"))
+                selected = options[selected_id]
+                st.write("Entidad:", selected.get("entity") or "No informada", "· Presupuesto COP:", selected.get("budgetCop") or "No informado")
+                st.write("Estado:", selected.get("sourceStatus") or "No informado", "· Cierre:", selected.get("deadlineAt") or "No informado")
+                demo = st.checkbox("Generar como demostración con datos ficticios", key="chat_proposal_demo")
+                st.caption("La generación consultará de nuevo el proceso y puede consumir saldo de OpenRouter. Requiere tu autorización.")
+                if st.button("Autorizo generar la propuesta", key="chat_authorize_proposal", type="primary"):
+                    clear_draft()
+                    with st.spinner("Verificando el proceso y preparando la propuesta…"):
+                        proposal = call("POST", "/borrador-orquestado", json={
+                            "processId": selected_id, "includeProposalSections": True, "syntheticDemo": demo})
+                    if proposal:
+                        st.session_state.draft = proposal
+                        st.session_state.chat_generated_id = selected_id
+                        st.session_state.chat_offer_handoff = selected_id
+                        st.rerun()
+                if st.session_state.get("chat_generated_id") == selected_id and st.session_state.get("draft"):
+                    generated = st.session_state.draft
+                    if generated.get("syntheticDemo") or generated.get("syntheticCompany"):
+                        st.warning("Resultado con datos ficticios: demostración que requiere revisión humana.")
+                    st.success("Solicitud completada. Abre Preparar oferta para revisar el resultado y reunir tus archivos.")
+                    if generated.get("status") == "blocked" or not generated.get("modelInvoked", False):
+                        st.info("La generación puede estar bloqueada por vigencia, pliegos o datos. Revisa los motivos en Preparar oferta.")
     for message in st.session_state.messages:
         with st.chat_message(message["role"]):
             st.write(message["content"])

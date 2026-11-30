@@ -2,6 +2,39 @@ from pathlib import Path
 from streamlit.testing.v1 import AppTest
 
 
+def test_chat_search_requires_authorization_before_generation(monkeypatch):
+    calls = []
+
+    class Response:
+        def __init__(self, payload):
+            self.payload = payload
+        def raise_for_status(self):
+            pass
+        def json(self):
+            return self.payload
+
+    def fake_request(method, url, **kwargs):
+        calls.append((method, url, kwargs.get("json")))
+        if url.endswith("/oportunidades-orquestadas"):
+            return Response({"items": [{"processId": "CO1.REQ.123", "title": "Vigilancia hospitalaria", "entity": "Hospital"},
+                                       {"processId": "CO1.REQ.456", "title": "Medicamentos"}]})
+        return Response({"draftId": "demo", "processId": "CO1.REQ.123", "status": "blocked",
+                         "syntheticCompany": True, "syntheticDemo": True, "proposalSections": [], "evidence": {}})
+
+    monkeypatch.setattr("requests.request", fake_request)
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py")).run()
+    next(field for field in app.text_input if field.label == "¿Qué oportunidad buscas?").set_value("vigilancia")
+    next(button for button in app.button if button.label == "Buscar oportunidades").click().run()
+    assert len(calls) == 1 and calls[0][1].endswith("/oportunidades-orquestadas")
+    assert len(app.session_state["chat_opportunities"]) == 1
+    next(field for field in app.checkbox if field.label == "Generar como demostración con datos ficticios").check().run()
+    assert len(calls) == 1
+    next(button for button in app.button if button.label == "Autorizo generar la propuesta").click().run()
+    assert calls[-1][2] == {"processId": "CO1.REQ.123", "includeProposalSections": True, "syntheticDemo": True}
+    assert app.session_state["offer_process_id"] == "CO1.REQ.123"
+    assert not app.exception
+
+
 def test_guided_offer_flow_uses_n8n_and_marks_synthetic(monkeypatch):
     calls = []
     class Response:
