@@ -50,6 +50,12 @@ def test_orchestrated_chat_starts_unconfigured_and_uses_internal_tools():
     assert nodes["Webhook"]["parameters"]["path"] == "v1/chat-control"
     assert "/v1/asistente/empresa" in nodes["Inventario ficticio"]["parameters"]["url"]
     assert "/v1/asistente/radar" in nodes["Radar SECOP"]["parameters"]["url"]
+    for name, route in (("Oportunidades_SECOP", "oportunidades"), ("Guia_registro", "preparar-registro")):
+        assert "/v1/asistente/" + route in nodes[name]["parameters"]["url"]
+        assert agent["connections"][name]["ai_tool"][0][0]["node"] == "Agente"
+        assert "prohibido" in nodes[name]["parameters"]["toolDescription"].lower() or "no " in nodes[name]["parameters"]["toolDescription"].lower()
+    assert "guia_registro" in nodes["Adjuntar evidencia"]["parameters"]["jsCode"]
+    assert "output.pendingAction = guidance.raw.pendingAction" in nodes["Adjuntar evidencia"]["parameters"]["jsCode"]
     assert agent["active"] is False
     assert any(node["type"].endswith("memoryPostgresChat") for node in agent["nodes"])
 

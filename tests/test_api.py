@@ -192,6 +192,36 @@ def test_approval_verification_requires_internal_token(monkeypatch):
     assert response.json() == {"authenticated": True, "processStored": False}
 
 
+def test_assistant_tools_record_grounded_result_and_never_confirm(monkeypatch):
+    import processing.agent_evidence
+    import processing.api
+
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "test-token")
+    monkeypatch.setenv("INGEST_DATABASE_URL", "test-database")
+    saved = []
+    monkeypatch.setattr(processing.agent_evidence, "store_evidence", lambda *args: saved.append(args))
+    monkeypatch.setattr(processing.api, "latest_processes", lambda limit: {
+        "items": [{"processId": "CO1.REQ.1", "raw": {"private": "omit"}}],
+        "source": "SECOP", "retrievedAt": "2026-01-01T00:00:00Z"})
+    params = {"sessionId": str(uuid4()), "requestId": str(uuid4())}
+    headers = {"X-Internal-Token": "test-token"}
+    for path in ("oportunidades", "preparar-registro"):
+        assert client.get("/v1/asistente/" + path, params=params).status_code == 401
+    opportunities = client.get("/v1/asistente/oportunidades", headers=headers, params=params)
+    guidance = client.get("/v1/asistente/preparar-registro", headers=headers, params=params)
+    assert opportunities.status_code == 200 and "raw" not in opportunities.json()["items"][0]
+    assert guidance.status_code == 200 and guidance.json()["businessWritePerformed"] is False
+    assert guidance.json()["pendingAction"] is None
+    guided = client.get("/v1/asistente/preparar-registro", headers=headers,
+                        params={**params, "processId": "CO1.REQ.123"})
+    assert guided.json()["pendingAction"] == {"type": "prepare_registration", "processId": "CO1.REQ.123",
+                                               "persisted": False, "requiresAuthentication": True,
+                                               "requiresHumanConfirmation": True}
+    assert client.get("/v1/asistente/preparar-registro", headers=headers,
+                      params={**params, "processId": "../not-an-id"}).status_code == 422
+    assert [row[3] for row in saved] == ["oportunidades", "guia_registro", "guia_registro"]
+
+
 def test_approval_does_not_coerce_confirmation_from_string(monkeypatch):
     monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "test-token")
     payload = {"sessionId": str(uuid4()), "sessionToken": "x" * 43, "actionId": str(uuid4()),

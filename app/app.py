@@ -8,6 +8,7 @@ from uuid import uuid4
 import requests
 import streamlit as st
 import pandas as pd
+import re
 from processing.dashboard_visualizations import chart_from_evidence
 
 from processing.documents import (render_extraction_report,
@@ -85,6 +86,22 @@ def reviewer_logout():
     if result is None:
         st.session_state.logout_unconfirmed = True
     st.rerun()
+
+
+def new_conversation():
+    """Start an isolated session and discard the previous session's UI context."""
+    revoked = True
+    token = st.session_state.get("review_auth")
+    if token:
+        result = call("POST", "/aprobacion-salir", json={
+            "sessionId": st.session_state.session_id, "sessionToken": token})
+        revoked = bool(result and result.get("signedOut"))
+    for key in list(st.session_state):
+        del st.session_state[key]
+    st.session_state.session_id = str(uuid4())
+    st.session_state.messages = []
+    if not revoked:
+        st.session_state.logout_unconfirmed = True
 
 
 expires_at = st.session_state.get("review_expires_at")
@@ -229,6 +246,11 @@ with offer_tab:
 with chat_tab:
     st.header("Asistente inteligente")
     st.caption("Pregunta por oportunidades y consulta las fuentes utilizadas para responder.")
+    st.button("Nueva conversación", on_click=new_conversation,
+              help="Inicia una sesión nueva y borra el contexto mostrado en esta pestaña.")
+    st.caption("La conversación se conserva mientras esta pestaña permanezca abierta; al recargar se inicia una nueva sesión.")
+    if st.session_state.get("logout_unconfirmed"):
+        st.warning("No se confirmó el cierre de aprobación anterior en el servidor. El token anterior vencerá automáticamente.")
     with st.expander("Buscar una oportunidad y preparar propuesta", expanded=True):
         st.caption("Busca en los procesos recientes consultados en SECOP. Selecciona uno y autoriza la generación cuando estés listo.")
         with st.form("chat_opportunity_search"):
@@ -278,7 +300,7 @@ with chat_tab:
                     st.success("Solicitud completada. Abre Preparar oferta para revisar el resultado y reunir tus archivos.")
                     if generated.get("status") == "blocked" or not generated.get("modelInvoked", False):
                         st.info("La generación puede estar bloqueada por vigencia, pliegos o datos. Revisa los motivos en Preparar oferta.")
-    for message in st.session_state.messages:
+    for message_index, message in enumerate(st.session_state.messages):
         with st.chat_message(message["role"]):
             st.write(message["content"])
             chart = message.get("chart")
@@ -291,6 +313,18 @@ with chat_tab:
             if message.get("evidence"):
                 with st.expander("Evidencia"):
                     st.json(message["evidence"])
+            pending = message.get("pendingAction")
+            if (isinstance(pending, dict) and pending.get("type") == "prepare_registration"
+                    and isinstance(pending.get("processId"), str)
+                    and re.fullmatch(r"CO1\.REQ\.[0-9]{1,20}", pending["processId"], re.I)):
+                st.caption("Esta sugerencia aún no crea ni confirma un registro. Debes revisarlo y confirmar por separado.")
+                if st.button("Revisar este proceso en Propuestas", key=f"chat_pending_{message_index}"):
+                    clear_draft()
+                    st.session_state.chat_offer_handoff = pending["processId"].upper()
+                    st.session_state.chat_pending_notice = True
+                    st.rerun()
+    if st.session_state.pop("chat_pending_notice", False):
+        st.info("Proceso seleccionado. Abre Propuestas para revisarlo; no se ha creado ni confirmado ningún registro.")
     prompt = st.chat_input("Escribe tu consulta")
     if prompt:
         st.session_state.messages.append({"role": "user", "content": prompt})
@@ -312,12 +346,14 @@ with chat_tab:
                     st.info("No puedo generar esa gráfica con los datos estructurados disponibles. Pide una comparación de presupuestos de oportunidades con evidencia de SECOP.")
                 st.session_state.messages.append({"role": "assistant", "content": output,
                                                   "warnings": result.get("warnings", []),
-                                                  "evidence": result.get("evidence", []), "chart": chart})
+                                                  "evidence": result.get("evidence", []), "chart": chart,
+                                                  "pendingAction": result.get("pendingAction")})
                 if result.get("warnings"):
                     st.warning(" · ".join(result["warnings"]))
                 if result.get("evidence"):
                     with st.expander("Evidencia"):
                         st.json(result["evidence"])
+                st.rerun()
 with alert_tab:
     st.write("Alertas generadas para revisión")
     if st.button("Consultar alertas"):

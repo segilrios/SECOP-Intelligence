@@ -7,46 +7,46 @@ from reportlab.pdfgen import canvas
 
 
 SLIDES = [
-    ("SECOP Intelligence", "Inteligencia comercial con evidencia", [
-        "Ayuda a analizar oportunidades públicas y a preparar material interno revisable.",
-        "El usuario ingresa el ID del proceso desde el dashboard; n8n coordina la consulta y el paquete.",
-        "El sistema no publica ni presenta ofertas."]),
-    ("Caso verificado", "CO1.REQ.4431013 · Vigilancia privada", [
-        "Presupuesto informado: 76.488.939 COP · UNSPSC V1.92121504 · tipo Decreto 092 de 2017.",
-        "SECOP informa estado Borrador; publicación, fase y fecha de recepción no están informadas.",
-        "El enlace disponible es el login genérico. El expediente queda bloqueado para presentación."]),
-    ("Recorrido de usuario", "ID → fuente oficial → evaluación → expediente", [
-        "n8n consulta el ID exacto con campos limitados y comprueba estado/plazo.",
-        "Processing compara finanzas, capacidad y experiencia; luego consulta estadísticas SECOP por código y tipo.",
-        "Streamlit muestra brechas y permite descargar PDF, DOCX, XLSX y ZIP interno."]),
-    ("Orquestación", "Flujo concentrado en n8n", [
-        "SECOP oportunidades, radar y borradores v2 está activo en n8n con 49 nodos.",
-        "El webhook real por ID respondió HTTP 200; la versión previa quedó inactiva y conservada.",
-        "El dashboard muestra la evaluación y permite descargar PDF, DOCX, XLSX y ZIP internos."]),
-    ("Datos de empresa", "Finanzas · operación · experiencia", [
-        "En el corte 2026-11 se leen 9 filas financieras y 50 registros operativos vigentes.",
-        "Las 85 personas sumadas entre filas son capacidad declarada, no cupos libres.",
-        "Los datos son sintéticos; no hay rol de vigilancia física ni experiencia UNSPSC exacta."]),
-    ("Comparables", "36 meses · consultas agregadas", [
-        "Para V1.92121504: 2.916 procesos únicos etiquetados; 512 reportan adjudicación del proceso.",
-        "Hay 957 contratos de la categoría y 89 del tipo del caso; se conserva mediana y rango, no filas crudas.",
-        "No hay ofertas individuales vinculadas a la empresa: la probabilidad de ganar permanece null."]),
-    ("Expediente", "Trazabilidad y revisión", [
-        "PDF y DOCX resumen la oportunidad, datos empresariales, comparables, requisitos y faltantes.",
-        "XLSX separa Resumen, Finanzas, Capacidad, Experiencia, Comparables y Pendientes.",
-        "El ZIP incluye evidencia y manifiesto SHA-256; submissionAllowed=false."]),
-    ("Límites", "Qué falta para postular", [
-        "El proceso sigue en Borrador y no hay pliegos/adendas cargados.",
-        "Se requiere importar documentos oficiales, reemplazar los datos ficticios y verificar licencias/certificados.",
-        "No se infiere habilitación, caja disponible ni probabilidad empresarial de adjudicación."]),
-    ("Calidad", "Pruebas y recuperación", [
-        "113 pruebas pasaron; el webhook live generó PDF, DOCX, XLSX y ZIP con hashes verificados.",
-        "Restauración aislada de PostgreSQL pasó en 20 tablas; HTTPS verifica con la CA Caddy.",
-        "La CA falta en Firefox/NSS del usuario; el histórico se consulta en ventanas acotadas."]),
-    ("Siguientes pasos", "Cerrar el MVP demostrable", [
-        "Importar la CA al perfil Firefox/NSS del usuario y repetir la prueba TLS en el navegador.",
-        "Reemplazar los datos sintéticos y verificar pliegos/requisitos oficiales antes de ofertar.",
-        "Completar ensayo de presentación de 10 minutos con el expediente interno descargable."]),
+    ("Problema y usuarios", "Búsqueda y preparación de contratación pública", [
+        "El analista comercial identifica oportunidades y prepara evidencia para un aprobador.",
+        "La consulta de fuentes, requisitos y capacidad exige coordinar información dispersa.",
+        "El alcance académico usa datos empresariales sintéticos identificados."]),
+    ("Proceso actual", "Trabajo manual y costo por medir", [
+        "Consultar SECOP, leer pliegos y reunir certificados requiere revisión humana repetida.",
+        "El costo en tiempo o dinero no se ha medido: no se atribuye una cifra sin evidencia.",
+        "La calidad de datos y el plazo afectan la decisión de presentar una propuesta."]),
+    ("Propuesta", "Agente con fuentes y decisiones humanas", [
+        "El asistente consulta herramientas; n8n coordina SECOP, empresa y preparación documental.",
+        "El modelo resume y redacta; cálculos y confirmaciones usan componentes controlados.",
+        "No certifica elegibilidad, no firma y no presenta ofertas automáticamente."]),
+    ("Demostración", "Conversación, consulta, control y artefacto", [
+        "Mostrar memoria por sesión y una nueva sesión, más consulta a la fuente sintética.",
+        "Probar sin confirmación y luego con confirmación; enseñar el recibo verificable.",
+        "Presentar comparables y descargar el expediente; ensayo cronometrado pendiente."]),
+    ("Diseño en n8n", "Agente, memoria y herramientas", [
+        "Workflow agente en producción local: OpenRouter temperatura 0 y memoria PostgreSQL por sesión.",
+        "Cuatro herramientas: empresa sintética, radar, oportunidades y guía de registro.",
+        "La guía devuelve intención no persistida; confirmar exige sesión y control humano separado."]),
+    ("Diseño SDD", "De criterios a implementación y evidencia", [
+        "SPEC define historias y criterios; PLAN fija arquitectura y riesgos; TASKS registra estado.",
+        "Evidencias T03, T06, T08 y T19 documentan pruebas y límites de cada recorrido.",
+        "Se eligieron consultas históricas agregadas acotadas para reducir almacenamiento."]),
+    ("Grounding y controles", "Fuentes, confirmación y errores", [
+        "Datos de empresa sintéticos, SECOP y versiones de documentos muestran fuente y fecha.",
+        "La confirmación de registro usa sesión, versión, hash e idempotencia; el chat no confirma.",
+        "Vigencia y pliegos faltantes bloquean la preparación para presentar una oferta real."]),
+    ("Evaluación", "Criterios, pruebas y límites", [
+        "La suite final registró 146 pruebas aprobadas y una advertencia de deprecación.",
+        "Confirmación sintética con replay se probó por separado; falta ensayo integrado de demo.",
+        "Prueba live: sesión A recordó NARANJA-742; sesión B respondió DESCONOCIDO."]),
+    ("Limitaciones", "Trabajo futuro", [
+        "La empresa es sintética; se requieren datos verificables, pliegos y revisión antes de ofertar.",
+        "Sin resultados por participante no se estima probabilidad empresarial de adjudicación.",
+        "Importar la CA local y verificar recuperación completa de credenciales de n8n."]),
+    ("Equipo y enlaces", "Datos de entrega pendientes", [
+        "Integrantes y responsabilidades: completar por el equipo antes de la entrega.",
+        "Repositorio y demostración: completar enlaces verificados antes de presentar.",
+        "Ensayar el recorrido completo en diez minutos y actualizar la evidencia registrada."]),
 ]
 
 

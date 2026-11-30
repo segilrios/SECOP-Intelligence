@@ -2,6 +2,8 @@
 
 `workflows/` contiene las nueve definiciones correspondientes a los nueve workflows activos de la instancia local. El radar consolidado está activo como `SECOP oportunidades, radar y borradores v4` (ID `P102bXLHPuOmvwkt`, 58 nodos). Se eliminaron 12 workflows inactivos y sus ejecuciones asociadas de la instancia. Antes de la limpieza se guardó `data/backups/n8n/n8n-before-cleanup.dump`, fuera de Git; su restauración integral no se ha probado.
 
+`workflow.json` es un enlace simbólico a `workflows/agente_orquestado.json`, la entrada del agente solicitada en la estructura académica. Es la misma definición, no otro workflow que deba importarse. Para la funcionalidad integral se requieren las nueve definiciones de `workflows/`; importar también el enlace crearía un duplicado. En sistemas que no soporten enlaces simbólicos, abrir el archivo de destino directamente.
+
 | Definición | Funciones agrupadas |
 |---|---|
 | `radar_orquestado.json` | Oportunidades SECOP, afinidad y expediente por ID; borrador narrativo opcional detrás de un gate. |

@@ -9,6 +9,8 @@ Request: `{"sessionId":"UUID estable", "chatInput":"texto 1..10000 chars", "requ
 ```
 `evidence[]`: evidenceId, tool, source, retrievedAt, dataset/recordIds, filters, raw (resultado original), sourceUrl opcional, dataVersion, status. El colector determinista añade estos datos al envelope; LLM no los genera. `opportunities[]`: processId, title, entity, budgetCop (decimal string/null), deadlineAt, status, viability, affinityScore, sourceUrl, evidenceIds. `proposal`: proposalId, version, processId, status, strategy, companyVersion, documentVersion, analysis, requirements, scenarios, selectedScenario, prediction, evidenceIds, assumptions, missingFields. `visualizations[]`: type enum bar/line/table, title, x, y, rows estructuradas validadas; no HTML/JS ni código libre.
 
+Las herramientas internas del agente incluyen lectura de empresa sintética, radar, consulta acotada de diez procesos recientes de SECOP y guía para preparar un registro. La guía devuelve, cuando el mensaje actual contiene un ID válido, `pendingAction` con `type=prepare_registration`, `processId`, `persisted=false`, `requiresAuthentication=true` y `requiresHumanConfirmation=true`. Es una intención de navegación, no una acción pendiente persistida ni un registro comercial. La preparación y confirmación efectivas se realizan por el workflow de aprobación separado; el agente no recibe contraseñas ni tokens de aprobación. Cada resultado se asocia a la sesión y solicitud para la evidencia.
+
 ## Otros endpoints
 | Método/path | Entrada | Salida |
 |---|---|---|

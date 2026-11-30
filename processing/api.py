@@ -2,6 +2,7 @@
 import hmac
 import json
 import os
+import re
 import time
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -197,6 +198,48 @@ def assistant_radar_tool(sessionId: UUID, requestId: UUID, x_internal_token: str
         store_evidence(_agent_evidence_database(), sessionId, requestId, "radar", result["source"], result)
     except Exception as exc:
         raise HTTPException(status_code=503, detail="No fue posible consultar y registrar el radar") from exc
+    return result
+
+
+@app.get("/v1/asistente/oportunidades")
+def assistant_opportunities_tool(sessionId: UUID, requestId: UUID, x_internal_token: str | None = Header(default=None)):
+    """Read recent official opportunities and attach bounded evidence to this request."""
+    from processing.agent_evidence import store_evidence
+
+    authorize(x_internal_token)
+    try:
+        result = latest_processes(10)
+        # Retain public source fields but do not send the unbounded raw source row to the model.
+        result["items"] = [{k: v for k, v in row.items() if k != "raw"} for row in result["items"]]
+        store_evidence(_agent_evidence_database(), sessionId, requestId, "oportunidades", result["source"], result)
+    except (SecopError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail="No fue posible consultar oportunidades en SECOP") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="No fue posible registrar la evidencia de oportunidades") from exc
+    return result
+
+
+@app.get("/v1/asistente/preparar-registro")
+def assistant_registration_guidance(sessionId: UUID, requestId: UUID, processId: str | None = None,
+                                    x_internal_token: str | None = Header(default=None)):
+    """Explain the authorized review path without creating a business action or a record."""
+    from processing.agent_evidence import store_evidence
+
+    authorize(x_internal_token)
+    if processId is not None and not re.fullmatch(r"CO1\.REQ\.[0-9]{1,20}", processId, re.I):
+        raise HTTPException(status_code=422, detail="El ID del proceso no es válido")
+    intent = ({"type": "prepare_registration", "processId": processId.upper(), "persisted": False,
+               "requiresAuthentication": True, "requiresHumanConfirmation": True} if processId else None)
+    result = {"source": "SECOP Intelligence — procedimiento de aprobación local",
+              "action": "Elige el proceso en Oportunidades y abre Propuestas para preparar la revisión.",
+              "confirmation": "Autentícate, revisa el contenido y marca la casilla antes de confirmar el registro interno.",
+              "pendingAction": intent,
+              "businessWritePerformed": False,
+              "limitations": "Este mensaje no crea una acción pendiente, no aprueba ni presenta ofertas en SECOP."}
+    try:
+        store_evidence(_agent_evidence_database(), sessionId, requestId, "guia_registro", result["source"], result)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="No fue posible registrar la evidencia de la guía") from exc
     return result
 
 

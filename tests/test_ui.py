@@ -2,6 +2,101 @@ from pathlib import Path
 from streamlit.testing.v1 import AppTest
 
 
+def test_chat_pending_action_only_navigates_valid_process(monkeypatch):
+    calls = []
+    class Response:
+        def raise_for_status(self):
+            pass
+        def json(self):
+            return {"output": "Revisa el proceso", "evidence": [], "pendingAction": {
+                "type": "prepare_registration", "processId": "CO1.REQ.123", "persisted": False}}
+    def request(method, url, **kwargs):
+        calls.append((method, url))
+        return Response()
+    monkeypatch.setattr("requests.request", request)
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py")).run()
+    app.chat_input[0].set_value("Quiero revisar CO1.REQ.123").run()
+    next(button for button in app.button if button.label == "Revisar este proceso en Propuestas").click().run()
+    assert app.session_state["offer_process_id"] == "CO1.REQ.123"
+    assert len(calls) == 1 and calls[0][1].endswith("/chat-control")
+    assert any("no se ha creado" in notice.value for notice in app.info)
+    assert not app.exception
+
+
+def test_chat_pending_action_rejects_invalid_process(monkeypatch):
+    class Response:
+        def raise_for_status(self):
+            pass
+        def json(self):
+            return {"output": "Revisa", "evidence": [], "pendingAction": {
+                "type": "prepare_registration", "processId": "../../malicioso"}}
+    monkeypatch.setattr("requests.request", lambda *args, **kwargs: Response())
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py")).run()
+    app.chat_input[0].set_value("Revisar proceso").run()
+    assert not any(button.label == "Revisar este proceso en Propuestas" for button in app.button)
+    assert not app.exception
+
+
+def test_new_conversation_isolates_context_and_revokes_approval(monkeypatch):
+    calls = []
+
+    class Response:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return self.payload
+
+    def fake_request(method, url, **kwargs):
+        payload = kwargs.get("json")
+        calls.append((url, payload))
+        if url.endswith("/aprobacion-salir"):
+            return Response({"signedOut": True})
+        return Response({"output": "Respuesta de prueba", "evidence": []})
+
+    monkeypatch.setattr("requests.request", fake_request)
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py")).run()
+    first_session = app.session_state["session_id"]
+    app.chat_input[0].set_value("Primer turno").run()
+    app.chat_input[0].set_value("Segundo turno").run()
+    chat_calls = [payload for url, payload in calls if url.endswith("/chat-control")]
+    assert [payload["sessionId"] for payload in chat_calls] == [first_session, first_session]
+    app.session_state["review_auth"] = "token-sintetico"
+    app.session_state["draft"] = {"processId": "ANTERIOR"}
+    app.session_state["registration"] = {"actionId": "anterior"}
+    next(button for button in app.button if button.label == "Nueva conversación").click().run()
+    new_session = app.session_state["session_id"]
+    assert new_session != first_session
+    assert app.session_state["messages"] == []
+    assert "draft" not in app.session_state and "registration" not in app.session_state
+    assert "review_auth" not in app.session_state
+    assert any(url.endswith("/aprobacion-salir") and payload["sessionId"] == first_session
+               for url, payload in calls)
+    app.chat_input[0].set_value("Sesión nueva").run()
+    assert [payload for url, payload in calls if url.endswith("/chat-control")][-1]["sessionId"] == new_session
+    assert not app.exception
+
+
+def test_new_conversation_clears_local_token_if_logout_fails(monkeypatch):
+    import requests
+
+    def fail(*args, **kwargs):
+        raise requests.Timeout()
+
+    monkeypatch.setattr("requests.request", fail)
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py")).run()
+    previous = app.session_state["session_id"]
+    app.session_state["review_auth"] = "token-sintetico"
+    next(button for button in app.button if button.label == "Nueva conversación").click().run()
+    assert app.session_state["session_id"] != previous
+    assert "review_auth" not in app.session_state
+    assert any("token anterior vencerá" in item.value for item in app.warning)
+    assert not app.exception
+
+
 def test_chat_search_requires_authorization_before_generation(monkeypatch):
     calls = []
 
