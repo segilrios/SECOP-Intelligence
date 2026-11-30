@@ -1,6 +1,6 @@
 # Workflows de n8n
 
-`workflows/` contiene únicamente las nueve definiciones que corresponden a los nueve workflows activos de la instancia local. El workflow de radar consolidado está activo como `SECOP oportunidades, radar y borradores v4` (ID `P102bXLHPuOmvwkt`, 58 nodos). v2 (ID `nEz5pEYDbkv6Uusy`) y v3 (ID `OfzB9HgUvAcmH1q6`) quedaron inactivos y conservan sus historiales. Las otras versiones inactivas tampoco se borraron; borrar un workflow en n8n también elimina su historial de ejecuciones.
+`workflows/` contiene las nueve definiciones correspondientes a los nueve workflows activos de la instancia local. El radar consolidado está activo como `SECOP oportunidades, radar y borradores v4` (ID `P102bXLHPuOmvwkt`, 58 nodos). Se eliminaron 12 workflows inactivos y sus ejecuciones asociadas de la instancia. Antes de la limpieza se guardó `data/backups/n8n/n8n-before-cleanup.dump`, fuera de Git; su restauración integral no se ha probado.
 
 | Definición | Funciones agrupadas |
 |---|---|
@@ -14,7 +14,7 @@
 | `empresa_orquestada.json` | Lectura y sincronización del snapshot empresarial. |
 | `sincronizacion_orquestada.json` | Sincronización programada de empresa, muestra SECOP, ingesta y alertas. |
 
-Los exports que dejaron de ser definiciones vigentes se conservan en `archivados/`; sirven como referencia y no se deben importar encima de los flujos activos. La instancia conserva sus workflows inactivos y sus historiales. `archivados/agente_workflow_duplicado.json` conserva la copia anterior de `workflow.json`, duplicada por `agente_orquestado.json`.
+Los exports que dejaron de ser definiciones vigentes se conservan en `archivados/`; sirven como referencia y no se deben importar encima de los flujos activos. `archivados/agente_workflow_duplicado.json` conserva la copia anterior de `workflow.json`, duplicada por `agente_orquestado.json`.
 
 ## Radar, expediente y gate narrativo
 

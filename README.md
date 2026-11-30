@@ -4,7 +4,7 @@ Aplicación local para consultar oportunidades SECOP II, contrastarlas con infor
 
 ## Estado al 2026-11-30
 
-El camino de preparación por ID está integrado y comprobado en el n8n local, el servicio `processing` y el dashboard Streamlit. El workflow activo se llama `SECOP oportunidades, radar y borradores v4` (ID `P102bXLHPuOmvwkt`). La instancia tiene nueve workflows activos y conserva 12 workflows inactivos con historial; la deduplicación de alertas y los gates se describen en `TASKS.md`.
+El camino de preparación por ID está integrado y comprobado en el n8n local, el servicio `processing` y el dashboard Streamlit. El workflow activo se llama `SECOP oportunidades, radar y borradores v4` (ID `P102bXLHPuOmvwkt`). La instancia tiene nueve workflows activos; se eliminaron 12 workflows inactivos tras guardar una copia local de la base anterior a la limpieza. La deduplicación de alertas y los gates se describen en `TASKS.md`.
 
 El dashboard permite escribir un ID SECOP en **Radar**. El flujo consulta el proceso actual, revisa estado/fase/fecha de recepción, carga los datos empresariales, consulta comparables agregados de 36 meses y entrega un expediente interno PDF/DOCX/XLSX/ZIP con evidencia y brechas. El resumen incluye adjudicatarios agregados y serie mensual, con período y fuente visibles; no recomienda proveedores ni predice adjudicación. Un botón separado solicita secciones narrativas; n8n solo llama a OpenRouter si hay oportunidad publicada y vigente, pliegos versionados con requisitos y página/hash, y datos empresariales reales. Si falla el gate, devuelve una plantilla vacía con motivos y `modelInvoked=false`.
 
