@@ -32,6 +32,17 @@ from processing.documents import (
     render_partial_draft_pdf,
     render_proposal_packet_xlsx,
 )
+from processing.secop_templates import (
+    render_secop_formato1_docx,
+    render_secop_formato1_pdf,
+    render_secop_formato3_experiencia_docx,
+    render_secop_formato4_financiero_docx,
+    render_secop_formato5_parafiscales_docx,
+    render_secop_oferta_economica_xlsx,
+    render_secop_propuesta_tecnica_docx,
+    render_secop_propuesta_tecnica_pdf,
+    render_secop_upload_kit_zip,
+)
 from processing.submission_bundle import build_submission_bundle, submission_checks
 
 
@@ -1106,6 +1117,89 @@ def render_proposal_executive_view(offer):
         key="offer_download_internal_zip",
         use_container_width=True,
     )
+
+    scenario_ctx = st.session_state.get("last_scenario_result")
+    proc_slug = re.sub(r"[^A-Za-z0-9._-]+", "_", str(offer.get("processId") or "SECOP")).strip("_") or "SECOP"
+    with st.container(border=True):
+        st.markdown("**Plantillas profesionales listas para diligenciar y cargar en SECOP II (Colombia Compra Eficiente)**")
+        st.caption(
+            "Separadas estrictamente por sobres de SECOP II: Sobre 1 Jurídico (Formatos 1, 3, 4 y 5), Sobre 1 Técnico (sin precios) y Sobre 2 Económico (Excel con fórmulas e IVA)."
+        )
+        st.download_button(
+            "Descargar Kit Completo SECOP II (ZIP por Sobres)",
+            render_secop_upload_kit_zip(offer, scenario=scenario_ctx),
+            file_name=f"kit_secop2_{proc_slug}.zip",
+            mime="application/zip",
+            key="offer_download_secop_kit_zip",
+            type="primary",
+            use_container_width=True,
+        )
+        s1_cols = st.columns(5)
+        s1_cols[0].download_button(
+            "Formato 1 Carta (DOCX)",
+            render_secop_formato1_docx(offer),
+            file_name=f"Formato_1_Carta_{proc_slug}.docx",
+            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            key="offer_dl_secop_f1_docx",
+            use_container_width=True,
+        )
+        s1_cols[1].download_button(
+            "Formato 1 Carta (PDF)",
+            render_secop_formato1_pdf(offer),
+            file_name=f"Formato_1_Carta_{proc_slug}.pdf",
+            mime="application/pdf",
+            key="offer_dl_secop_f1_pdf",
+            use_container_width=True,
+        )
+        s1_cols[2].download_button(
+            "Formato 3 Experiencia (DOCX)",
+            render_secop_formato3_experiencia_docx(offer),
+            file_name=f"Formato_3_Experiencia_{proc_slug}.docx",
+            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            key="offer_dl_secop_f3_docx",
+            use_container_width=True,
+        )
+        s1_cols[3].download_button(
+            "Formato 4 Financiero (DOCX)",
+            render_secop_formato4_financiero_docx(offer),
+            file_name=f"Formato_4_Financiero_RUP_{proc_slug}.docx",
+            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            key="offer_dl_secop_f4_docx",
+            use_container_width=True,
+        )
+        s1_cols[4].download_button(
+            "Formato 5 Parafiscales (DOCX)",
+            render_secop_formato5_parafiscales_docx(offer),
+            file_name=f"Formato_5_Parafiscales_{proc_slug}.docx",
+            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            key="offer_dl_secop_f5_docx",
+            use_container_width=True,
+        )
+        s2_cols = st.columns(3)
+        s2_cols[0].download_button(
+            "Sobre 1 · Propuesta Técnica (DOCX)",
+            render_secop_propuesta_tecnica_docx(offer),
+            file_name=f"Propuesta_Tecnica_Sobre1_{proc_slug}.docx",
+            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            key="offer_dl_secop_tech_docx",
+            use_container_width=True,
+        )
+        s2_cols[1].download_button(
+            "Sobre 1 · Propuesta Técnica (PDF)",
+            render_secop_propuesta_tecnica_pdf(offer),
+            file_name=f"Propuesta_Tecnica_Sobre1_{proc_slug}.pdf",
+            mime="application/pdf",
+            key="offer_dl_secop_tech_pdf",
+            use_container_width=True,
+        )
+        s2_cols[2].download_button(
+            "Sobre 2 · Oferta Económica (XLSX)",
+            render_secop_oferta_economica_xlsx(offer, scenario=scenario_ctx),
+            file_name=f"Oferta_Economica_Sobre2_{proc_slug}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            key="offer_dl_secop_econ_xlsx",
+            use_container_width=True,
+        )
 
     diag_left, diag_right = st.columns(2)
     with diag_left:

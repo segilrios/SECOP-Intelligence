@@ -165,7 +165,10 @@ def build_secop_presentation_letter(draft: dict) -> str:
         "4. Que ni el proponente ni sus integrantes o administradores están incursos en inhabilidades, incompatibilidades o conflictos de interés (Ley 80 de 1993, Ley 1150 de 2007 y normas concordantes).",
         "5. Que la información y los documentos aportados para acreditar requisitos habilitantes y factores de evaluación son veraces.",
         "6. Que el proponente está al día en aportes al Sistema de Seguridad Social Integral y parafiscales (art. 50 Ley 789 de 2002 y Ley 828 de 2003).",
-        "7. Que la oferta económica no es artificialmente baja y cubre los costos directos e indirectos de la ejecución.",
+        "7. Que la oferta económica se formula de manera independiente en el Sobre 2, no es artificialmente baja y cubre los costos directos e indirectos de la ejecución.",
+        "8. Que conozco y asumo los riesgos previsibles asignados al contratista en la Matriz de Riesgos, y reconozco las consecuencias legales por inexactitud conforme al art. 442 del Código Penal.",
+        "9. Que los recursos de ejecución provienen de actividades lícitas, suscribo el compromiso anticorrupción y otorgo a la oferta vigencia mínima de noventa (90) días calendario.",
+        "10. Que me someto a la Constitución y leyes de la República de Colombia y acepto notificaciones electrónicas a través de SECOP II.",
         "",
         "Atentamente,",
         "",
@@ -356,6 +359,9 @@ def _pdf_table(rows, col_widths, has_header=False):
     ]
     if has_header:
         commands.append(("BACKGROUND", (0, 0), (-1, 0), _SURFACE_HEADER))
+        for r_idx in range(1, len(rows)):
+            if r_idx % 2 == 0:
+                commands.append(("BACKGROUND", (0, r_idx), (-1, r_idx), colors.HexColor("#F8FAFC")))
     else:
         commands.append(("BACKGROUND", (0, 0), (0, -1), _SURFACE_HEADER))
     table.setStyle(TableStyle(commands))
@@ -555,7 +561,20 @@ def render_partial_draft_pdf(draft: dict) -> bytes:
     if draft.get("syntheticCompany"):
         story.append(p("La información empresarial utilizada es ficticia.", "body"))
 
-    SimpleDocTemplate(output, pagesize=A4, leftMargin=42, rightMargin=42, topMargin=42, bottomMargin=42).build(story)
+    def _draw_footer(canvas, doc_obj):
+        canvas.saveState()
+        canvas.setStrokeColor(_BORDER)
+        canvas.setLineWidth(0.45)
+        canvas.line(42, 34, A4[0] - 42, 34)
+        canvas.setFont("Helvetica", 7.5)
+        canvas.setFillColor(_SLATE_MUTED)
+        canvas.drawString(42, 22, "SECOP Intelligence · Expediente interno de preparación · No presentado en SECOP")
+        canvas.drawRightString(A4[0] - 42, 22, f"Página {doc_obj.page}")
+        canvas.restoreState()
+
+    SimpleDocTemplate(output, pagesize=A4, leftMargin=42, rightMargin=42, topMargin=42, bottomMargin=48).build(
+        story, onFirstPage=_draw_footer, onLaterPages=_draw_footer
+    )
     return output.getvalue()
 
 
@@ -777,14 +796,20 @@ def render_partial_draft_docx(draft: dict) -> bytes:
         borders = ET.SubElement(tblPr, w("tblBorders"))
         for side in ("top", "left", "bottom", "right", "insideH", "insideV"):
             ET.SubElement(borders, w(side), {w("val"): "single", w("sz"): "4", w("space"): "0", w("color"): "CBD5E1"})
-        all_rows = [(headers, True)] + [(row, False) for row in rows]
-        for row_cells, is_header in all_rows:
+        cell_mar = ET.SubElement(tblPr, w("tblCellMar"))
+        for side, val in (("top", "70"), ("bottom", "70"), ("left", "100"), ("right", "100")):
+            ET.SubElement(cell_mar, w(side), {w("w"): val, w("type"): "dxa"})
+        all_rows = [(headers, True, 0)] + [(row, False, idx) for idx, row in enumerate(rows, start=1)]
+        for row_cells, is_header, row_idx in all_rows:
             tr = ET.SubElement(tbl, w("tr"))
             for cell_text in row_cells:
                 tc = ET.SubElement(tr, w("tc"))
                 if is_header:
                     tcPr = ET.SubElement(tc, w("tcPr"))
                     ET.SubElement(tcPr, w("shd"), {w("val"): "clear", w("color"): "auto", w("fill"): "F1F5F9"})
+                elif row_idx % 2 == 0:
+                    tcPr = ET.SubElement(tc, w("tcPr"))
+                    ET.SubElement(tcPr, w("shd"), {w("val"): "clear", w("color"): "auto", w("fill"): "F8FAFC"})
                 p = ET.SubElement(tc, w("p"))
                 pPr = ET.SubElement(p, w("pPr"))
                 ET.SubElement(pPr, w("spacing"), {w("before"): "40", w("after"): "40"})
@@ -924,7 +949,15 @@ def render_partial_draft_docx(draft: dict) -> bytes:
     for limitation in draft.get("limitations", []):
         add_bullet(limitation)
 
-    ET.SubElement(body, w("sectPr"))
+    sectPr = ET.SubElement(body, w("sectPr"))
+    ET.SubElement(sectPr, w("pgSz"), {w("w"): "12240", w("h"): "15840"})
+    ET.SubElement(sectPr, w("pgMar"), {
+        w("top"): "1134",
+        w("right"): "1134",
+        w("bottom"): "1134",
+        w("left"): "1134",
+        w("gutter"): "0",
+    })
     content_types = ('<?xml version="1.0" encoding="UTF-8"?>'
         '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'

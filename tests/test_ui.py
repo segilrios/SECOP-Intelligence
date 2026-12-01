@@ -775,3 +775,52 @@ def test_propuestas_scales_simulator_costs_to_active_project_and_formats_compara
     assert list(monthly_df["Mes (AAAA-MM)"]) == ["2026-01"]
     assert list(monthly_df["Contratos firmados"]) == [32]
     assert not app.exception
+
+
+def test_propuestas_renders_secop_ii_upload_kit_buttons(monkeypatch):
+    monkeypatch.setattr("requests.request", lambda *args, **kwargs: None)
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py")).run()
+    app.session_state["draft"] = {
+        "draftId": "d-kit-1",
+        "processId": "LP-2026-SECOP",
+        "title": "Servicios de nube y ciberseguridad",
+        "entity": "Entidad Oficial Demo",
+        "budgetCop": "300000000",
+        "vigency": "vigente",
+        "syntheticDemo": True,
+        "companyProfile": {"razon_social": "Empresa Demo S.A.S."},
+        "companyAssessment": {
+            "dimensions": {
+                "finances": {"liquidityCopRange": {"min": 80_000_000, "max": 120_000_000}},
+                "experience": {"opportunityUnspsc": "81112000", "matchingExamples": []},
+            }
+        },
+        "proposalSections": [
+            {
+                "id": "executive_summary",
+                "title": "Resumen ejecutivo",
+                "status": "completo",
+                "content": "Arquitectura redundante de alta disponibilidad.",
+                "sources": ["secop"],
+            }
+        ],
+        "evidence": {},
+    }
+    app.session_state["last_scenario_result"] = {
+        "recommendedOffer": 280_000_000,
+        "estimatedCost": 230_000_000,
+    }
+    app.run()
+    assert not app.exception
+    assert any(
+        "Plantillas profesionales listas para diligenciar y cargar en SECOP II" in md.value
+        for md in app.markdown
+    )
+    dl_labels = {btn.label for btn in app.get("download_button")}
+    assert "Descargar Kit Completo SECOP II (ZIP por Sobres)" in dl_labels
+    assert "Formato 1 Carta (DOCX)" in dl_labels
+    assert "Formato 3 Experiencia (DOCX)" in dl_labels
+    assert "Formato 4 Financiero (DOCX)" in dl_labels
+    assert "Formato 5 Parafiscales (DOCX)" in dl_labels
+    assert "Sobre 1 · Propuesta Técnica (DOCX)" in dl_labels
+    assert "Sobre 2 · Oferta Económica (XLSX)" in dl_labels
