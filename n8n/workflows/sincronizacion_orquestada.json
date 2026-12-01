@@ -182,12 +182,16 @@
         "queryParameters": {
           "parameters": [
             {
+              "name": "$where",
+              "value": "={{ (() => { const raw = $('Sincronizar empresa').item.json.body?.unspscCodes || []; const codes = raw.map(c => String(c).match(/^\\d{8}$/)?.[0]).filter(Boolean).slice(0, 25); const bogota = new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 19); const clauses = [\"fecha_de_publicacion_del IS NOT NULL\", \"estado_del_procedimiento = 'Publicado'\", \"fecha_de_recepcion_de > '\" + bogota + \"'\"]; if (codes.length) clauses.push(\"codigo_principal_de_categoria in (\" + codes.map(c => \"'V1.\" + c + \"'\").join(\",\") + \")\"); return clauses.join(\" AND \"); })() }}"
+            },
+            {
               "name": "$order",
               "value": "fecha_de_publicacion_del DESC"
             },
             {
               "name": "$limit",
-              "value": "20"
+              "value": "100"
             }
           ]
         },
@@ -565,6 +569,22 @@
         "options": {
           "responseCode": 503
         }
+      }
+    },
+    {
+      "id": "note-sync-alertas",
+      "name": "Post-it · Sincronización SECOP y Alertas (Cada 6 h)",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -370
+      ],
+      "parameters": {
+        "content": "## Monitor SECOP y Alertas Automáticas (Cada 6 h / `POST /v1/sincronizar-orquestado`)\n1. Sincroniza empresa y obtiene sus códigos UNSPSC.\n2. Descarga hasta 100 procesos **Publicados y vigentes** de SECOP.\n3. Guarda lote con manifiesto SHA-256, lo importa a PostgreSQL y genera alertas deduplicadas en `secop.alert`.",
+        "height": 175,
+        "width": 660,
+        "color": 4
       }
     }
   ],

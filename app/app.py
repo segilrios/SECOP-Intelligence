@@ -1402,12 +1402,33 @@ with opps_tab:
             elif not home_alerts.get("items"):
                 st.info("No hay alertas registradas.")
             else:
-                for alert in home_alerts["items"][:6]:
+                st.caption(f"Mostrando {min(len(home_alerts['items']), 6)} de {len(home_alerts['items'])} alertas registradas.")
+                for idx, alert in enumerate(home_alerts["items"][:6]):
                     if isinstance(alert, dict):
+                        payload = alert.get("payload") if isinstance(alert.get("payload"), dict) else {}
+                        pid = str(alert.get("processId") or payload.get("processId") or "Proceso")
                         state = {"unread": "Sin leer", "read": "Leída"}.get(alert.get("status"), str(alert.get("status") or "Registrada"))
-                        with st.expander(f"{alert.get('processId') or 'Proceso'} · {state}"):
+                        score_val = _to_number(payload.get("score"))
+                        score_txt = f" · Afinidad {round(score_val * 100)}%" if score_val is not None else ""
+                        with st.expander(f"{pid}{score_txt} · {state}"):
+                            if payload.get("title"):
+                                st.markdown(f"**{payload['title']}**")
                             st.caption("Fecha: " + str(alert.get("createdAt") or "No informada"))
-                            st.json(alert.get("payload", {}))
+                            if payload.get("warning"):
+                                st.write(str(payload["warning"]))
+                            if re.fullmatch(r"CO1\.REQ\.[0-9]{1,20}", pid, re.I):
+                                if st.button("Preparar en Propuestas", key=f"alert_open_{idx}_{pid}"):
+                                    clear_draft()
+                                    st.session_state.offer_process_id = pid.upper()
+                                    st.session_state.focus_offer_tab = True
+                            if payload.get("draft"):
+                                draft_ev = payload["draft"]
+                                st.caption(
+                                    "Presupuesto: "
+                                    + format_cop(draft_ev.get("budgetCop"))
+                                    + " · Vigencia: "
+                                    + vigencia_label(draft_ev.get("vigency"))
+                                )
 
         with st.container(border=True):
             st.subheader("Propuesta en curso")

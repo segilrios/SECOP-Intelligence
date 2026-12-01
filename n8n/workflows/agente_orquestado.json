@@ -714,6 +714,38 @@
         "width": 340,
         "color": 4
       }
+    },
+    {
+      "id": "note-agente-principal",
+      "name": "Post-it · Flujo principal del Asistente",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -230
+      ],
+      "parameters": {
+        "content": "## Asistente Conversacional (`POST /v1/chat-control`)\nValida token interno y sesión UUID, consulta PostgreSQL para memoria conversacional y ejecuta herramientas controladas (`Inventario`, `Radar`, `Oportunidades`, `Simular_escenarios`, `Guia_registro`, `Registrar_confirmado`). Nunca escribe borradores definitivos por texto libre.",
+        "height": 180,
+        "width": 520,
+        "color": 4
+      }
+    },
+    {
+      "id": "note-agente-historial",
+      "name": "Post-it · Subflujo Historial de Sesión",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        380
+      ],
+      "parameters": {
+        "content": "## Subflujo Historial (`GET /v1/chat-historial`)\nRecupera mensajes previos de `public.secop_chat_history` filtrados estrictamente por `sessionId` al recargar la página (`?session=<uuid>`).",
+        "height": 140,
+        "width": 460,
+        "color": 5
+      }
     }
   ],
   "pinData": {},

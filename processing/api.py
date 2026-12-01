@@ -700,7 +700,8 @@ def synchronize_company(x_worker_token: str | None = Header(default=None)):
         raise HTTPException(status_code=422, detail="No se encuentra el CSV empresarial") from None
     try:
         from processing.ingestion import persist_company_snapshot
-        return persist_company_snapshot(database_url, snapshot, filename, verify_current=lambda: company(service_token))
+        persisted = persist_company_snapshot(database_url, snapshot, filename, verify_current=lambda: company(service_token))
+        return {**persisted, "unspscCodes": extract_company_unspsc_codes(snapshot.get("companyData"))[:25]}
     except Exception:
         raise HTTPException(status_code=503, detail="No fue posible guardar la versión empresarial") from None
 
@@ -716,7 +717,7 @@ def sample_secop(x_worker_token: str | None = Header(default=None)):
 
 
 class SourceSample(BaseModel):
-    records: list[dict] = Field(max_length=20)
+    records: list[dict] = Field(max_length=100)
     filters: dict[str, str | int] | None = None
 
 
@@ -725,7 +726,7 @@ def save_secop_sample(payload: SourceSample, x_worker_token: str | None = Header
     authorize_worker(x_worker_token)
     from datetime import datetime, timezone
     from processing.secop_samples import save_sample
-    filters = payload.filters or {"$order": "fecha_de_publicacion_del DESC", "$limit": 20}
+    filters = payload.filters or {"$order": "fecha_de_publicacion_del DESC", "$limit": 100}
     result = present_processes(payload.records, retrieved_at=datetime.now(timezone.utc).isoformat(), filters=filters)
     try:
         return save_sample(Path(os.environ.get("SECOP_SAMPLE_DIR", "/data/raw/secop/procesos")), result)
@@ -984,6 +985,7 @@ def synchronize_radar(payload: RadarSync | None = None, x_worker_token: str | No
     service_token = os.environ.get("INTERNAL_WEBHOOK_TOKEN")
     snapshot = company(service_token)
     try:
+        company_data = snapshot.get("companyData") or None
         if payload:
             from processing.secop_ingestion import read_manifest
             manifest, rows, _ = read_manifest(Path(os.environ.get("SECOP_SAMPLE_DIR", "/data/raw/secop/procesos")),
@@ -992,8 +994,12 @@ def synchronize_radar(payload: RadarSync | None = None, x_worker_token: str | No
                 raise ValueError("El radar requiere un lote de procesos")
             recent = present_processes(rows, retrieved_at=manifest["retrievedAt"], filters=manifest.get("filters", {}))
         else:
-            recent = latest_processes(20)
-        ranking = attach_company_assessments(rank_opportunities(recent["items"], snapshot["inventory"]), snapshot)
+            unspsc_codes = extract_company_unspsc_codes(company_data)
+            recent = search_processes(limit=50, unspsc_codes=unspsc_codes) if unspsc_codes else latest_processes(20)
+        ranking = attach_company_assessments(
+            rank_opportunities(recent["items"], snapshot["inventory"], company_data=company_data),
+            snapshot,
+        )
         threshold = float(os.environ.get("AFFINITY_THRESHOLD", "70")) / 100
         candidates = build_alert_candidates(ranking, snapshot, recent, threshold)
         persisted = persist_alert_candidates(database_url, candidates, snapshot)

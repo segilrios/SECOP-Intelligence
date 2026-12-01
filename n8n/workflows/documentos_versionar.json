@@ -249,6 +249,22 @@
         "width": 460,
         "color": 5
       }
+    },
+    {
+      "id": "note-docver-main",
+      "name": "Post-it · Flujo Versionado de Adendas",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -230
+      ],
+      "parameters": {
+        "content": "## Versionado de Pliegos y Adendas (`POST /v1/documentos-versionar`)\nCalcula el SHA-256 del PDF para el `processId`, registra la nueva versión en PostgreSQL y marca `changed=true` cuando aparece una adenda que invalida borradores previos.",
+        "height": 165,
+        "width": 540,
+        "color": 6
+      }
     }
   ],
   "connections": {

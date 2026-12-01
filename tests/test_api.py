@@ -519,6 +519,42 @@ def test_alerts_use_separate_read_connection(monkeypatch):
     assert response.json()["items"][0]["processId"] == "A"
 
 
+def test_radar_worker_uses_company_data_for_unspsc_alerts(monkeypatch):
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "internal")
+    monkeypatch.setenv("INGEST_WORKER_TOKEN", "worker")
+    monkeypatch.setenv("INGEST_DATABASE_URL", "not-used")
+    monkeypatch.setenv("AFFINITY_THRESHOLD", "35")
+    monkeypatch.setattr("processing.api.company", lambda token=None: {
+        "sha256": "a" * 64,
+        "mappingHash": "b" * 64,
+        "inventory": [],
+        "cashEvents": [],
+        "companyData": {"perfil": [{"data": {"codigos_unspsc": "43211500"}}]},
+        "synthetic": True,
+    })
+    monkeypatch.setattr("processing.api.search_processes", lambda limit=50, unspsc_codes=None: {
+        "items": [{
+            "processId": "CO1.REQ.8899",
+            "title": "Adquisición tecnológica",
+            "vigency": "vigente",
+            "raw": {"codigo_principal_de_categoria": "V1.43211500"},
+        }],
+        "source": "fixture",
+        "retrievedAt": "2026-12-01T00:00:00+00:00",
+        "filters": {"limit": limit},
+    })
+    seen = []
+    def fake_persist(url, candidates, snapshot):
+        seen.extend(candidates)
+        return {"inserted": len(candidates), "duplicates": 0, "skippedProcessIds": []}
+    monkeypatch.setattr("processing.alerts.persist_alert_candidates", fake_persist)
+    response = client.post("/v1/radar/sincronizar", headers={"X-Worker-Token": "worker"})
+    assert response.status_code == 200
+    assert response.json()["candidates"] == 1
+    assert response.json()["inserted"] == 1
+    assert seen[0]["processId"] == "CO1.REQ.8899"
+
+
 def test_chat_validation_and_errors_are_in_spanish(monkeypatch):
     monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "test-token")
     response = client.post("/v1/chat", headers={"X-Internal-Token": "test-token"},

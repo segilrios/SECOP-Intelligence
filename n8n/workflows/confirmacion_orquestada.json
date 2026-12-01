@@ -1095,6 +1095,86 @@
           "responseCode": "={{ $json.statusCode || 503 }}"
         }
       }
+    },
+    {
+      "id": "note-conf-login",
+      "name": "Post-it · 1. Login Aprobador",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        360,
+        -170
+      ],
+      "parameters": {
+        "content": "## 1. Autenticación (`POST /v1/aprobacion-login`)\nVerifica la contraseña PBKDF2 del aprobador local y emite token de sesión temporal (1 h) sin almacenar ejecuciones.",
+        "height": 135,
+        "width": 440,
+        "color": 4
+      }
+    },
+    {
+      "id": "note-conf-preparar",
+      "name": "Post-it · 2. Preparar Revisión",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        325
+      ],
+      "parameters": {
+        "content": "## 2. Preparar revisión (`POST /v1/aprobacion-preparar`)\nValida la sesión, sincroniza el proceso SECOP si no está en base y crea un borrador parcial versionado con hash SHA-256 listo para revisión humana.",
+        "height": 140,
+        "width": 520,
+        "color": 5
+      }
+    },
+    {
+      "id": "note-conf-confirmar",
+      "name": "Post-it · 3. Confirmar Registro",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        825
+      ],
+      "parameters": {
+        "content": "## 3. Confirmación explícita (`POST /v1/aprobacion-confirmar`)\nExige `confirmed=true`, valida hash/sesión/vigencia e invoca `secop.confirm_proposal` de forma idempotente para emitir recibo verificable.",
+        "height": 140,
+        "width": 520,
+        "color": 6
+      }
+    },
+    {
+      "id": "note-conf-registros",
+      "name": "Post-it · 4. Consultar Registros",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        1325
+      ],
+      "parameters": {
+        "content": "## 4. Consulta de aprobados (`POST /v1/aprobacion-registros`)\nLista los recibos y borradores confirmados en seguimiento únicamente tras verificar el token de aprobación.",
+        "height": 135,
+        "width": 480,
+        "color": 5
+      }
+    },
+    {
+      "id": "note-conf-salir",
+      "name": "Post-it · 5. Cerrar Sesión",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        1825
+      ],
+      "parameters": {
+        "content": "## 5. Cierre de sesión (`POST /v1/aprobacion-salir`)\nRevoca en PostgreSQL el token activo del aprobador local al cerrar sesión o iniciar una nueva conversación.",
+        "height": 135,
+        "width": 480,
+        "color": 3
+      }
     }
   ],
   "connections": {

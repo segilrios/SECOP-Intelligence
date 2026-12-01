@@ -344,6 +344,22 @@
           "responseCode": 503
         }
       }
+    },
+    {
+      "id": "note-empresa-sync",
+      "name": "Post-it · Monitor Empresarial Automático",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -370
+      ],
+      "parameters": {
+        "content": "## Monitor Empresarial (Cada 5 min / `POST /v1/sincronizar-empresa-orquestado`)\nDetecta cambios en el CSV empresarial, rechaza archivos en escritura (<30 s) o inválidos (enviándolos a cuarentena sin alterar el original) y guarda snapshots idempotentes en PostgreSQL.",
+        "height": 170,
+        "width": 620,
+        "color": 4
+      }
     }
   ],
   "connections": {

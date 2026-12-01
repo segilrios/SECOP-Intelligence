@@ -310,3 +310,17 @@ def test_respond_to_webhook_nodes_use_supported_type_version():
                 )
 
 
+def test_every_workflow_has_explanatory_sticky_notes_and_sync_filters_published():
+    for path in sorted(ROOT.glob("*.json")):
+        workflow = json.loads(path.read_text(encoding="utf-8"))
+        notes = [n for n in workflow.get("nodes", []) if n.get("type") == "n8n-nodes-base.stickyNote"]
+        assert notes, f"{path.name} missing stickyNote documentation"
+        assert all(str((n.get("parameters") or {}).get("content") or "").strip() for n in notes)
+
+    sync_wf = json.loads((ROOT / "sincronizacion_orquestada.json").read_text(encoding="utf-8"))
+    secop_node = next(n for n in sync_wf["nodes"] if n["name"] == "Consultar SECOP")
+    query_params = {p["name"]: p["value"] for p in secop_node["parameters"]["queryParameters"]["parameters"]}
+    assert "estado_del_procedimiento = 'Publicado'" in query_params.get("$where", "")
+    assert query_params.get("$limit") == "100"
+
+

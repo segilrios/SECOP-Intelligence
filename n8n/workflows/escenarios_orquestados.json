@@ -385,6 +385,22 @@
         "width": 520,
         "color": 4
       }
+    },
+    {
+      "id": "note-escenarios-main",
+      "name": "Post-it · Comparador de Escenarios de Precio",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -230
+      ],
+      "parameters": {
+        "content": "## Simulador de Escenarios (`POST /v1/escenarios-orquestados`)\nEvalúa costo total, contingencia, margen mínimo y liquidez sobre un rango de precios discreto hasta el presupuesto oficial; solo ordena ranking cuando hay riesgo y competitividad declarada.",
+        "height": 175,
+        "width": 580,
+        "color": 5
+      }
     }
   ],
   "connections": {

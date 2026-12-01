@@ -454,6 +454,22 @@
           "responseCode": 200
         }
       }
+    },
+    {
+      "id": "note-docs-main",
+      "name": "Post-it · Flujo Análisis de Pliegos PDF",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -230
+      ],
+      "parameters": {
+        "content": "## Análisis de Pliegos PDF (`POST /v1/documentos-orquestado`)\n1. Valida PDF/Base64 y extrae texto página por página con hash SHA-256.\n2. Identifica posibles requisitos habilitantes.\n3. Ejecuta **Cruzar requisitos con empresa** y retorna texto + matriz de cumplimiento.",
+        "height": 175,
+        "width": 560,
+        "color": 4
+      }
     }
   ],
   "connections": {

@@ -76,9 +76,9 @@
         -220
       ],
       "parameters": {
-        "content": "## Empresa",
-        "height": 140,
-        "width": 320,
+        "content": "## Subflujo Empresa (`GET /v1/empresa`)\nLee el perfil empresarial, inventario disponible y estado de sincronización desde PostgreSQL con credenciales restringidas.",
+        "height": 155,
+        "width": 460,
         "color": 5
       }
     },
@@ -157,9 +157,9 @@
         200
       ],
       "parameters": {
-        "content": "## Alertas",
-        "height": 140,
-        "width": 320,
+        "content": "## Subflujo Alertas (`GET /v1/alertas`)\nConsulta las alertas persistidas en `secop.alert` usando el rol de solo lectura, ordenadas de más recientes a más antiguas.",
+        "height": 155,
+        "width": 460,
         "color": 5
       }
     },
@@ -238,9 +238,9 @@
         620
       ],
       "parameters": {
-        "content": "## Caja",
-        "height": 140,
-        "width": 320,
+        "content": "## Subflujo Calendario de Caja (`GET /v1/caja`)\nCalcula el flujo de caja histórico real vs. el flujo proyectado con advertencias de saldo.",
+        "height": 155,
+        "width": 460,
         "color": 5
       }
     },
@@ -323,9 +323,9 @@
         1040
       ],
       "parameters": {
-        "content": "## Escenario",
-        "height": 140,
-        "width": 320,
+        "content": "## Subflujo Escenario Individual (`POST /v1/escenario`)\nEvalúa costo total, utilidad, margen y factibilidad financiera para una sola propuesta de precio.",
+        "height": 155,
+        "width": 460,
         "color": 5
       }
     }
