@@ -47,3 +47,31 @@ def test_requirement_candidates_keep_page_and_treat_instructions_as_text():
     result = identify_candidate_requirements(extraction)
     assert result["candidates"] == [{"page": 2, "fragment": "El proveedor deberá entregar garantía de doce meses.", "status": "por_revisar"}]
     assert "revisar" in result["warning"]
+
+
+def test_match_requirements_against_company_categorizes_and_cites():
+    from processing.documents import match_requirements_against_company
+
+    company = {
+        "synthetic": True,
+        "sha256": "abc123",
+        "inventory": [{"sku": "NET-1", "nombre": "Switch PoE Gigabit 24 puertos", "categoria": "Redes"}],
+        "companyData": {
+            "perfil": [{"data": {"razon_social": "TI Demo SAS", "servicios_principales": "Soporte de redes inalámbricas"}}],
+            "finanzas": [{"data": {"periodo_mes": "2026-11", "liquidez_disponible_cop": "180000000"}}],
+            "ejecucion": [{"data": {"rol_competencia": "Ingeniero de Redes", "plazo_minimo_inicio_dias": "5"}}],
+            "experiencia": [{"data": {"servicio_ejecutado": "Mantenimiento de redes PoE", "codigo_unspsc": "43222600"}}],
+        },
+    }
+    candidates = [
+        {"page": 1, "fragment": "El proponente deberá aportar certificado de Cámara de Comercio y RUP vigente."},
+        {"page": 2, "fragment": "Debe acreditar experiencia en código UNSPSC 43222600."},
+        {"page": 3, "fragment": "Suministro e instalación de switch PoE para red institucional."},
+        {"page": 4, "fragment": "Acreditar índice de liquidez mínimo financiero."},
+    ]
+    matrix = match_requirements_against_company(candidates, company)
+    assert matrix["summary"]["total"] == 4
+    assert matrix["summary"]["externalDocumentRequired"] == 1
+    assert matrix["summary"]["withDeclaredSupport"] == 3
+    categories = [row["category"] for row in matrix["rows"]]
+    assert categories == ["Jurídico", "Experiencia / UNSPSC", "Técnico / Inventario", "Financiero"]

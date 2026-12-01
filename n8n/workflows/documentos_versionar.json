@@ -233,6 +233,22 @@
           "responseCode": 200
         }
       }
+    },
+    {
+      "id": "note-adendas",
+      "name": "Nota · Control de Adendas AC20",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        760,
+        -260
+      ],
+      "parameters": {
+        "content": "## Control de Adendas y Versionado (AC20)\nCalcula el SHA-256 del PDF para el `processId` y registra una nueva versión secuencial si cambió. Cuando `changed === true`, Streamlit y las aprobaciones marcan el borrador previo como desactualizado para exigir revisión antes de confirmar.",
+        "height": 170,
+        "width": 460,
+        "color": 5
+      }
     }
   ],
   "connections": {

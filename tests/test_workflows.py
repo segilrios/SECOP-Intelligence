@@ -101,7 +101,7 @@ def test_narrative_draft_has_closed_gate_and_capped_openrouter_branch():
     assert edges["Borrador · Gate permite LLM?"]["main"][0][0]["node"] == "Borrador · Generar narrativa"
     assert edges["Borrador · Gate permite LLM?"]["main"][1][0]["node"] == "Borrador · Responder narrativa bloqueada"
     model = nodes["Borrador · Modelo OpenRouter narrativo"]
-    assert model["parameters"]["options"]["maxTokens"] == 2400
+    assert model["parameters"]["options"]["maxTokens"] == 8192
     assert model["parameters"]["options"]["maxRetries"] == 0
     assert model["credentials"]["openRouterApi"]["name"] == "OpenRouter account"
     assert "vigente" in nodes["Borrador · Gate narrativo"]["parameters"]["jsCode"]
@@ -195,3 +195,108 @@ def test_synthetic_demo_requires_explicit_request_and_matching_snapshot():
     payload["company"]["sha256"] = digest
     payload["company"]["synthetic"] = False
     assert run()["allowed"] is False
+
+
+def test_agent_write_tool_uses_only_human_approval_and_does_not_save_executions():
+    workflow = json.loads((ROOT / "agente_orquestado.json").read_text())
+    nodes = {n["name"]: n for n in workflow["nodes"]}
+    tool = nodes["Registrar_confirmado"]
+    assert tool["type"] == "n8n-nodes-base.httpRequestTool"
+    assert tool["parameters"]["method"] == "POST"
+    assert tool["parameters"]["url"].endswith("/v1/asistente/confirmar-registro")
+    assert "body.approval" in tool["parameters"]["body"]
+    assert "$fromAI" not in json.dumps(tool)
+    assert "approval.confirmed === true" in nodes["Validar entrada"]["parameters"]["jsCode"]
+    assert workflow["settings"]["saveDataSuccessExecution"] == "none"
+    assert workflow["settings"]["saveDataErrorExecution"] == "none"
+    assert "body.approval ?" in nodes["Agente"]["parameters"]["text"]
+    assert "item.raw?.actionId === approval.actionId" in nodes["Adjuntar evidencia"]["parameters"]["jsCode"]
+    assert "no contiene evidencia de herramientas" not in nodes["Adjuntar evidencia"]["parameters"]["jsCode"]
+
+
+def test_radar_prepares_targeted_secop_query_and_excludes_null_publication_dates():
+    workflow = json.loads((ROOT / "radar_orquestado.json").read_text())
+    nodes = {n["name"]: n for n in workflow["nodes"]}
+    assert "Preparar consulta SECOP" in nodes
+    assert workflow["connections"]["Empresa disponible"]["main"][0][0]["node"] == "Preparar consulta SECOP"
+    assert workflow["connections"]["Preparar consulta SECOP"]["main"][0][0]["node"] == "Consultar SECOP"
+    code = nodes["Preparar consulta SECOP"]["parameters"]["jsCode"]
+    assert "fecha_de_publicacion_del IS NOT NULL" in code
+    assert "estado_del_procedimiento = 'Publicado'" in code
+    assert "codigo_principal_de_categoria in" in code
+    opp_params = nodes["Oportunidades · Consultar SECOP"]["parameters"]["queryParameters"]["parameters"]
+    assert any(p["name"] == "$where" and "fecha_de_publicacion_del IS NOT NULL" in p["value"] for p in opp_params)
+
+
+def test_agent_history_endpoint_uses_parameterized_postgres_query_and_uuid_guard():
+    workflow = json.loads((ROOT / "agente_orquestado.json").read_text())
+    nodes = {n["name"]: n for n in workflow["nodes"]}
+    webhook = nodes["Historial · Webhook"]
+    assert webhook["parameters"]["httpMethod"] == "GET"
+    assert webhook["parameters"]["path"] == "v1/chat-historial"
+    validator = nodes["Historial · Validar entrada"]["parameters"]["jsCode"]
+    assert "INTERNAL_WEBHOOK_TOKEN" in validator
+    assert "[0-9a-f]{8}-[0-9a-f]{4}" in validator
+    pg = nodes["Historial · Consultar PostgreSQL"]
+    assert pg["type"] == "n8n-nodes-base.postgres"
+    assert pg["alwaysOutputData"] is True
+    assert "$1" in pg["parameters"]["query"]
+    assert "public.secop_chat_history" in pg["parameters"]["query"]
+    assert "queryReplacement" in pg["parameters"]["options"]
+    normalizer = nodes["Historial · Normalizar"]["parameters"]["jsCode"]
+    assert "La persona autenticada ha revisado el formulario" in normalizer
+
+
+def test_narrative_validator_parses_fenced_json_and_filters_verified_sources():
+    node = shutil.which("node")
+    if not node:
+        import pytest
+        pytest.skip("Node.js is required for n8n Code-node fixture")
+    workflow = json.loads((ROOT / "radar_orquestado.json").read_text())
+    validator = next(item for item in workflow["nodes"] if item["name"] == "Borrador · Validar secciones citadas")
+    script = r'''let s='';process.stdin.setEncoding('utf8');process.stdin.on('data',x=>s+=x);process.stdin.on('end',()=>{
+      const input=JSON.parse(s);
+      const $json={text:input.modelText};
+      const $=(name)=>name==='Borrador · Gate narrativo'?{item:{json:input.gate}}:null;
+      const result=(new Function('$','$json',input.code))($,$json);
+      process.stdout.write(JSON.stringify(result[0].json.result));
+    });'''
+    sections_template = [
+        {"id": "executive_summary", "title": "Resumen ejecutivo", "status": "ready_for_review", "content": "", "sources": [], "reason": "", "humanReviewRequired": True},
+        {"id": "technical_approach", "title": "Enfoque técnico", "status": "ready_for_review", "content": "", "sources": [], "reason": "", "humanReviewRequired": True},
+    ]
+    gate_payload = {
+        "packet": {"processId": "CO1.REQ.11438852"},
+        "syntheticDemo": True,
+        "proposalSections": sections_template,
+        "sources": {"SECOP-record": {"source": "SECOP", "recordId": "CO1.REQ.11438852"}},
+    }
+    fenced = '```json\n{"sections": [{"id": "executive_summary", "content": "Resumen con datos verificados.", "sourceIds": ["SECOP-record", "INVENTED-ID"]}, {"id": "technical_approach", "content": "Sin cita real.", "sourceIds": ["FAKE"]}]}\n```'
+    result = json.loads(subprocess.run(
+        [node, "-e", script],
+        input=json.dumps({"code": validator["parameters"]["jsCode"], "gate": gate_payload, "modelText": fenced}),
+        text=True, capture_output=True, check=True,
+    ).stdout)
+    assert result["narrativeStatus"] == "needs_human_review"
+    sec_exec, sec_tech = result["proposalSections"]
+    assert sec_exec["status"] == "borrador_para_revision_humana"
+    assert sec_exec["content"] == "Resumen con datos verificados."
+    assert sec_exec["sources"] == [{"source": "SECOP", "recordId": "CO1.REQ.11438852"}]
+    assert sec_tech["status"] == "empty_needs_review"
+    assert sec_tech["content"] == ""
+
+
+def test_document_and_agent_workflows_expose_compliance_matrix_and_scenarios():
+    docs_wf = json.loads((ROOT / "documentos_orquestado.json").read_text())
+    docs_nodes = {n["name"]: n for n in docs_wf["nodes"]}
+    assert "Cruzar requisitos con empresa" in docs_nodes
+    assert "/v1/documentos/matriz-cumplimiento" in docs_nodes["Cruzar requisitos con empresa"]["parameters"]["url"]
+    assert docs_wf["connections"]["Requisitos disponibles"]["main"][0][0]["node"] == "Cruzar requisitos con empresa"
+
+    agent_wf = json.loads((ROOT / "agente_orquestado.json").read_text())
+    agent_nodes = {n["name"]: n for n in agent_wf["nodes"]}
+    assert "Simular_escenarios" in agent_nodes
+    assert "/v1/asistente/escenarios" in agent_nodes["Simular_escenarios"]["parameters"]["url"]
+    assert agent_wf["connections"]["Simular_escenarios"]["ai_tool"][0][0]["node"] == "Agente"
+
+

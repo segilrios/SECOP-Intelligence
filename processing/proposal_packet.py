@@ -105,6 +105,11 @@ def build_packet_from_opportunity(opportunity: dict, company_snapshot: dict, ret
     draft["status"] = "blocked" if opportunity.get("vigency") != "vigente" else "partial"
     draft["submissionAllowed"] = False
     draft["documentRequirements"] = docs
+    if docs.get("status") == "available":
+        all_reqs = [req for document in docs.get("documents", []) for req in (document.get("requirements") or [])]
+        if all_reqs:
+            from processing.documents import match_requirements_against_company
+            draft["requirementMatrix"] = match_requirements_against_company(all_reqs, company_snapshot)
     if docs.get("status") != "available":
         draft["missingFields"].append("Pliegos y adendas oficiales con hash verificado")
     elif not any(document.get("requirements") for document in docs.get("documents", [])):

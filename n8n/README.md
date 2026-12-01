@@ -6,9 +6,9 @@
 
 | Definición | Funciones agrupadas |
 |---|---|
-| `radar_orquestado.json` | Oportunidades SECOP, afinidad y expediente por ID; borrador narrativo opcional detrás de un gate. |
+| `radar_orquestado.json` | Oportunidades SECOP dirigidas por UNSPSC y filtros (sin fechas nulas), afinidad multicriterio y expediente por ID con borrador narrativo opcional detrás de un gate. |
 | `consultas_orquestadas.json` | Empresa, alertas, caja y consultas de escenarios. |
-| `agente_orquestado.json` | Chat con memoria y herramientas internas de empresa y radar. |
+| `agente_orquestado.json` | Chat con memoria PostgreSQL y cinco herramientas: empresa sintética (perfil/inventario/resúmenes), radar, oportunidades SECOP, guía de registro y `Registrar_confirmado` (solo con `approval` autenticado). No guarda datos de ejecución (`saveDataSuccessExecution: "none"`). |
 | `confirmacion_orquestada.json` | Ingreso, preparación, confirmación y consulta de registros para aprobación local. |
 | `escenarios_orquestados.json` | Evaluación de escenarios financieros. |
 | `documentos_orquestado.json` | Extracción de páginas y candidatos de requisito. |
@@ -30,7 +30,7 @@ El caso probado `CO1.REQ.4431013` está en `Borrador` y usa datos empresariales 
 
 El nodo `OpenRouter` del agente conserva el enlace a la credencial `OpenRouter account` de la instancia y temperatura 0. El modelo se lee de `OPENROUTER_MODEL`; en runtime y en Compose es `google/gemini-3.7-flash`. Su ficha documenta function calling mediante `tools` y `tool_choice`: [Gemini 3.7 Flash](https://openrouter.ai/google/gemini-3.7-flash). [Gemini 2.5 Flash](https://openrouter.ai/google/gemini-2.5-flash) aparece en retirada.
 
-La redacción narrativa usa la misma credencial almacenada en n8n, una llamada sin iteraciones, máximo 2.400 tokens, cero reintentos y temperatura 0. Nunca se copia la API key al JSON o al repositorio. El nodo junto a la credencial documenta el gate y los límites.
+La redacción narrativa usa la misma credencial almacenada en n8n, una llamada sin iteraciones, máximo 8.192 tokens, cero reintentos y temperatura 0. Nunca se copia la API key al JSON o al repositorio. El nodo junto a la credencial documenta el gate y los límites.
 
 ## Consultas y límites
 

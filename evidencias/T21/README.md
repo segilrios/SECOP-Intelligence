@@ -50,8 +50,12 @@ certutil -L -d "sql:$HOME/.local/share/pki/nssdb" \
   -n "SECOP Intelligence Caddy Local Root 2026"
 ```
 
-También puede importarse en Firefox desde **Ajustes → Privacidad y seguridad → Certificados → Ver certificados → Autoridades → Importar** y marcar la confianza para identificar sitios web. Mozilla documenta las opciones de CA para Firefox en [Set up Certificate Authorities in Firefox](https://support.mozilla.org/en-US/kb/setting-certificate-authorities-firefox). Después de importar, reiniciar Firefox y abrir `https://localhost:8443`.
+También puede importarse de forma gráfica sin `certutil`:
+- **Google Chrome:** abrir `chrome://certificate-manager/localcerts/usercerts` (o **Configuración → Privacidad y seguridad → Seguridad → Gestionar certificados → Autoridades → Importar**), seleccionar `data/security/caddy-local-root.crt`, marcar la confianza para identificar sitios web y reiniciar Chrome.
+- **Mozilla Firefox:** abrir **Ajustes → Privacidad y seguridad → Certificados → Ver certificados → Autoridades → Importar**, seleccionar `data/security/caddy-local-root.crt`, marcar **Confiar en esta CA para identificar sitios web** y reiniciar Firefox ([Set up Certificate Authorities in Firefox](https://support.mozilla.org/en-US/kb/setting-certificate-authorities-firefox)).
+
+Después de importar en cualquiera de los dos navegadores, abrir `https://localhost:8443`.
 
 ## Límite
 
-La CA ya está extraída y el certificado valida TLS cuando se proporciona explícitamente; aún falta importarla al perfil NSS/Firefox del usuario y comprobarlo desde el navegador. La restauración probó la base `secop`; no fue una restauración completa del volumen n8n ni de credenciales cifradas.
+La CA ya está extraída y el certificado valida TLS cuando se proporciona explícitamente; `certutil` no está instalado en el sistema y no se modificó el almacén global ni los perfiles del navegador automáticamente, por lo que queda pendiente la importación manual en Chrome o Firefox por parte del usuario. La restauración probó la base `secop`; no fue una restauración completa del volumen n8n ni de credenciales cifradas.

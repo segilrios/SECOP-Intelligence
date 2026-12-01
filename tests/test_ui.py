@@ -110,9 +110,9 @@ def test_chat_search_requires_authorization_before_generation(monkeypatch):
 
     def fake_request(method, url, **kwargs):
         calls.append((method, url, kwargs.get("json")))
-        if url.endswith("/oportunidades-orquestadas"):
-            return Response({"items": [{"processId": "CO1.REQ.123", "title": "Vigilancia hospitalaria", "entity": "Hospital"},
-                                       {"processId": "CO1.REQ.456", "title": "Medicamentos"}]})
+        if "/afinidad-orquestada" in url:
+            return Response({"synthetic": True, "items": [{"processId": "CO1.REQ.123", "title": "Vigilancia hospitalaria", "entity": "Hospital", "score": 0.2, "sharedTerms": ["vigilancia"]},
+                                       {"processId": "CO1.REQ.456", "title": "Medicamentos", "score": 0}]})
         return Response({"draftId": "demo", "processId": "CO1.REQ.123", "status": "blocked",
                          "syntheticCompany": True, "syntheticDemo": True, "proposalSections": [], "evidence": {}})
 
@@ -120,8 +120,9 @@ def test_chat_search_requires_authorization_before_generation(monkeypatch):
     app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py")).run()
     next(field for field in app.text_input if field.label == "¿Qué oportunidad buscas?").set_value("vigilancia")
     next(button for button in app.button if button.label == "Buscar oportunidades").click().run()
-    assert len(calls) == 1 and calls[0][1].endswith("/oportunidades-orquestadas")
+    assert len(calls) == 1 and "/afinidad-orquestada" in calls[0][1] and "q=vigilancia" in calls[0][1]
     assert len(app.session_state["chat_opportunities"]) == 1
+    assert any("ficticios" in warning.value for warning in app.warning)
     next(field for field in app.checkbox if field.label == "Generar como demostración con datos ficticios").check().run()
     assert len(calls) == 1
     next(button for button in app.button if button.label == "Autorizo generar la propuesta").click().run()
@@ -268,6 +269,9 @@ def test_registration_requires_explicit_checkbox(monkeypatch):
             return Response({"token": "token-ficticio"})
         if url.endswith("/aprobacion-preparar"):
             return Response(registration)
+        if url.endswith("/chat-control"):
+            return Response({"output": "Registrado", "registrationReceipt": {
+                "receiptId": "recibo-ficticio", "proposalId": "proposal", "version": 1}})
         return Response({"receiptId": "recibo-ficticio"})
 
     monkeypatch.setattr("requests.request", fake_request)
@@ -279,11 +283,14 @@ def test_registration_requires_explicit_checkbox(monkeypatch):
     next(button for button in app.button if button.label == "Iniciar sesión").click().run()
     next(button for button in app.button if button.label == "Preparar registro para revisión").click().run()
     assert next(button for button in app.button if button.label == "Confirmar registro").disabled
-    assert not any(url.endswith("/aprobacion-confirmar") for _, url, _ in calls)
+    assert not any(url.endswith("/chat-control") and payload.get("approval") for _, url, payload in calls)
     next(item for item in app.checkbox if "He revisado" in item.label).check().run()
     next(button for button in app.button if button.label == "Confirmar registro").click().run()
-    confirmations = [payload for _, url, payload in calls if url.endswith("/aprobacion-confirmar")]
-    assert len(confirmations) == 1 and confirmations[0]["confirmed"] is True
+    confirmations = [payload for _, url, payload in calls if url.endswith("/chat-control") and payload.get("approval")]
+    assert len(confirmations) == 1 and confirmations[0]["approval"]["confirmed"] is True
+    assert confirmations[0]["chatInput"] == "Confirmar registro revisado"
+    assert "token-ficticio" not in confirmations[0]["chatInput"]
+    assert app.session_state["registration_receipt"]["receiptId"] == "recibo-ficticio"
     assert not app.exception
 
 
@@ -374,16 +381,264 @@ def test_home_refresh_and_filter_use_n8n_results(monkeypatch):
             return self.payload
     def request(method, url, **kwargs):
         calls.append(url)
-        if url.endswith("/oportunidades-orquestadas"):
+        if url.endswith("/afinidad-orquestada"):
             return Response({"source": "SECOP fixture", "retrievedAt": "2026-01-01", "items": [
-                {"processId": "P1", "title": "Vigilancia", "entity": "Hospital"},
-                {"processId": "P2", "title": "Suministros", "entity": "Escuela"}]})
+                {"processId": "P1", "title": "Vigilancia", "entity": "Hospital", "score": 0.2, "sharedTerms": ["vigilancia"]},
+                {"processId": "P2", "title": "Suministros", "entity": "Escuela", "score": 0}]})
         return Response({"items": [{"processId": "P1", "status": "unread"}]})
     monkeypatch.setattr("requests.request", request)
     app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py")).run()
     next(button for button in app.button if button.key == "home_refresh").click().run()
-    assert calls == ["http://n8n:5678/webhook/v1/oportunidades-orquestadas", "http://n8n:5678/webhook/v1/alertas"]
+    assert calls == ["http://n8n:5678/webhook/v1/afinidad-orquestada", "http://n8n:5678/webhook/v1/alertas"]
     next(field for field in app.text_input if field.key == "home_filter").set_value("hospital").run()
     assert len(app.dataframe[0].value) == 1
     assert app.dataframe[0].value.iloc[0]["ID"] == "P1"
+    assert not app.exception
+
+
+def test_radar_personalized_search_sends_query_filters_and_hands_off_to_offer(monkeypatch):
+    calls = []
+    class Response:
+        def raise_for_status(self):
+            pass
+        def json(self):
+            return {"source": "SECOP fixture", "retrievedAt": "2026-11-30", "synthetic": True,
+                    "items": [{"processId": "CO1.REQ.999", "title": "Compra portatiles", "entity": "Alcaldia",
+                               "department": "Caldas", "budgetCop": "50000000", "vigency": "vigente",
+                               "score": 0.72, "affinityPoints": 72, "fitLabel": "Alta",
+                               "matchReasons": ["Código UNSPSC exacto (43211500)"]}]}
+    def fake_request(method, url, **kwargs):
+        calls.append((method, url))
+        return Response()
+    monkeypatch.setattr("requests.request", fake_request)
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py")).run()
+    next(field for field in app.text_input if field.key == "radar_q").set_value("portatiles")
+    next(field for field in app.text_input if field.key == "radar_dept").set_value("Caldas")
+    next(button for button in app.button if button.label == "Buscar recomendadas").click().run()
+    assert any("/afinidad-orquestada?" in url and "q=portatiles" in url and "department=Caldas" in url and "onlyVigente=1" in url for _, url in calls)
+    assert app.session_state["radar_personalized"]["items"][0]["processId"] == "CO1.REQ.999"
+    assert not app.exception
+
+
+def test_fresh_session_writes_query_param_without_fetching_history(monkeypatch):
+    calls = []
+    monkeypatch.setattr("requests.request", lambda *args, **kwargs: calls.append(args) or None)
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py")).run()
+    assert calls == []
+    assert app.query_params["session"] == [app.session_state["session_id"]]
+    assert not app.exception
+
+
+def test_reload_recovers_session_and_messages_from_n8n(monkeypatch):
+    from uuid import uuid4
+    saved_sid = str(uuid4())
+    calls = []
+
+    class Response:
+        def raise_for_status(self):
+            pass
+        def json(self):
+            return {"sessionId": saved_sid, "messages": [
+                {"role": "user", "content": "Recuerda VERDE-508"},
+                {"role": "assistant", "content": "Anotado: VERDE-508."}]}
+
+    def fake_request(method, url, **kwargs):
+        calls.append((method, url, kwargs.get("params")))
+        return Response()
+
+    monkeypatch.setattr("requests.request", fake_request)
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py"))
+    app.query_params["session"] = saved_sid
+    app.run()
+    assert app.session_state["session_id"] == saved_sid
+    assert len(app.session_state["messages"]) == 2
+    assert calls == [("GET", "http://n8n:5678/webhook/v1/chat-historial", {"sessionId": saved_sid})]
+    assert any("recuperada" in item.value for item in app.info)
+    assert not app.exception
+
+
+def test_new_conversation_rotates_query_param_and_isolates_reload(monkeypatch):
+    monkeypatch.setattr("requests.request", lambda *args, **kwargs: None)
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py")).run()
+    first = app.session_state["session_id"]
+    assert app.query_params["session"] == [first]
+    next(button for button in app.button if button.label == "Nueva conversación").click().run()
+    second = app.session_state["session_id"]
+    assert second != first
+    assert app.query_params["session"] == [second]
+    assert not app.exception
+
+
+def test_invalid_query_param_session_is_replaced_with_fresh_uuid(monkeypatch):
+    calls = []
+    monkeypatch.setattr("requests.request", lambda *args, **kwargs: calls.append(args) or None)
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py"))
+    app.query_params["session"] = "../../invalido"
+    app.run()
+    assert calls == []
+    assert app.session_state["session_id"] != "../../invalido"
+    assert app.query_params["session"] == [app.session_state["session_id"]]
+    assert not app.exception
+
+
+def test_dashboard_consolidates_into_four_tabs(monkeypatch):
+    monkeypatch.setattr("requests.request", lambda *args, **kwargs: None)
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py")).run()
+    assert [tab.label for tab in app.tabs] == ["Oportunidades", "Asistente", "Propuestas", "Empresa y Registros"]
+    assert not app.exception
+
+
+def test_chat_proposal_generation_immediately_renders_in_propuestas(monkeypatch):
+    class Response:
+        def __init__(self, payload):
+            self.payload = payload
+        def raise_for_status(self):
+            pass
+        def json(self):
+            return self.payload
+
+    def fake_request(method, url, **kwargs):
+        if "/afinidad-orquestada" in url:
+            return Response({"synthetic": True, "items": [
+                {"processId": "CO1.REQ.11438852", "title": "Red Wi-Fi", "entity": "MinMinas", "score": 0.9, "sharedTerms": ["red"]}
+            ]})
+        return Response({
+            "draftId": "d-1", "processId": "CO1.REQ.11438852", "title": "Red Wi-Fi", "entity": "MinMinas",
+            "budgetCop": "350000000", "vigency": "vigente", "sourceStatus": "Publicado",
+            "syntheticCompany": True, "syntheticDemo": True, "modelInvoked": True,
+            "narrativeStatus": "needs_human_review", "missingFields": ["Pliegos oficiales"],
+            "companyAssessment": {"status": "demo_only", "dimensions": {
+                "finances": {"latestPeriod": "2026-11", "liquidityCopRange": {"min": "15000000", "max": "180000000"},
+                             "projectLimitCopRange": {"min": "120000000", "max": "350000000"}},
+                "operationalCapacity": {"latestPeriod": "2026-11", "declaredPeopleAcrossRows": 20, "earliestStartDaysRange": {"min": "2", "max": "15"}},
+                "experience": {"opportunityUnspsc": "43222600", "profileDeclaresExactUnspsc": True, "declaredRecordsWithExactUnspsc": 5, "declaredRecordsTotal": 12},
+            }},
+            "proposalSections": [
+                {"id": "executive_summary", "title": "Resumen ejecutivo", "status": "borrador_para_revision_humana",
+                 "content": "Propuesta estructurada lista para revisión.", "sources": [{"source": "SECOP", "recordId": "CO1.REQ.11438852"}], "humanReviewRequired": True}
+            ],
+            "evidence": {},
+        })
+
+    monkeypatch.setattr("requests.request", fake_request)
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py")).run()
+    next(field for field in app.text_input if field.label == "¿Qué oportunidad buscas?").set_value("red")
+    next(button for button in app.button if button.label == "Buscar oportunidades").click().run()
+    next(field for field in app.checkbox if field.label == "Generar como demostración con datos ficticios").check()
+    next(button for button in app.button if button.label == "Autorizo generar la propuesta").click().run()
+    assert app.session_state["offer_process_id"] == "CO1.REQ.11438852"
+    assert any("Propuesta estructurada lista para revisión." in md.value for md in app.markdown)
+    assert any(m.label == "Presupuesto oficial" and "$350.000.000 COP" in m.value for m in app.metric)
+    assert not app.exception
+
+
+def test_propuestas_renders_secop_ii_structure_and_presentation_letter(monkeypatch):
+    monkeypatch.setattr("requests.request", lambda *args, **kwargs: None)
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py")).run()
+    app.session_state["draft"] = {
+        "draftId": "d-secop",
+        "processId": "CO1.REQ.9988",
+        "title": "Suministro de portátiles",
+        "entity": "Alcaldía Demo",
+        "budgetCop": "120000000",
+        "vigency": "vigente",
+        "sourceStatus": "Publicado",
+        "syntheticDemo": True,
+        "syntheticCompany": True,
+        "companyProfile": {"razon_social": "Empresa Demo TI SAS"},
+        "companyAssessment": {"status": "demo_only", "dimensions": {
+            "finances": {"latestPeriod": "2026-11", "liquidityCopRange": {"min": "50000000", "max": "150000000"},
+                         "projectLimitCopRange": {"min": "100000000", "max": "200000000"}},
+            "operationalCapacity": {"latestPeriod": "2026-11", "declaredPeopleAcrossRows": 12,
+                                    "earliestStartDaysRange": {"min": "3", "max": "10"}},
+            "experience": {"opportunityUnspsc": "43211500", "profileDeclaresExactUnspsc": True,
+                           "declaredRecordsWithExactUnspsc": 3, "declaredRecordsTotal": 10},
+        }},
+        "proposalSections": [
+            {"id": "executive_summary", "title": "Resumen ejecutivo", "status": "borrador_para_revision_humana",
+             "content": "Contenido técnico de prueba.", "sources": [{"source": "SECOP", "recordId": "CO1.REQ.9988"}],
+             "humanReviewRequired": True}
+        ],
+        "evidence": {},
+    }
+    app.run()
+    checklist_df = next(df.value for df in app.dataframe if "Bloque" in df.value.columns)
+    assert list(checklist_df["Bloque"]) == ["Formato 1", "Bloque A1", "Bloque A2", "Bloque A3", "Bloque A4", "Bloque B", "Bloque C"]
+    assert any("FORMATO 1 – CARTA DE PRESENTACIÓN DE LA OFERTA" in item.value for item in app.text)
+    assert any("Empresa Demo TI SAS (DATOS FICTICIOS DE DEMOSTRACIÓN)" in item.value for item in app.text)
+    assert not app.exception
+
+
+def test_chat_grounded_evidence_offers_direct_proposal_generation(monkeypatch):
+    calls = []
+
+    class Response:
+        def __init__(self, payload):
+            self.payload = payload
+        def raise_for_status(self):
+            pass
+        def json(self):
+            return self.payload
+
+    def fake_request(method, url, **kwargs):
+        calls.append((method, url, kwargs.get("json")))
+        if url.endswith("/chat-control"):
+            return Response({
+                "output": "Encontré el proceso CO1.REQ.5544 compatible.",
+                "evidence": [{"source": "radar", "items": [{"processId": "CO1.REQ.5544"}]}],
+            })
+        return Response({
+            "draftId": "d-chat", "processId": "CO1.REQ.5544", "title": "Redes LAN",
+            "entity": "Entidad Demo", "budgetCop": "80000000", "vigency": "vigente",
+            "proposalSections": [], "evidence": {},
+        })
+
+    monkeypatch.setattr("requests.request", fake_request)
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py")).run()
+    app.chat_input[0].set_value("Busca oportunidades de redes").run()
+    gen_btn = next(b for b in app.button if b.label == "Generar y abrir propuesta (CO1.REQ.5544)")
+    gen_btn.click().run()
+    assert any(url.endswith("/borrador-orquestado") and body["processId"] == "CO1.REQ.5544" for _, url, body in calls)
+    assert app.session_state["draft"]["processId"] == "CO1.REQ.5544"
+    assert app.session_state["offer_process_id"] == "CO1.REQ.5544"
+    assert not app.exception
+
+
+def test_ui_renders_pliego_compliance_matrix_and_addendum_warning(monkeypatch):
+    from io import BytesIO
+    from reportlab.pdfgen import canvas
+
+    class Response:
+        def __init__(self, payload):
+            self.payload = payload
+        def raise_for_status(self):
+            pass
+        def json(self):
+            return self.payload
+
+    monkeypatch.setattr("requests.request", lambda *args, **kwargs: Response({"status": "ok"}))
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py")).run()
+    pdf_buf = BytesIO()
+    c = canvas.Canvas(pdf_buf)
+    c.drawString(50, 750, "Requisito de prueba")
+    c.save()
+    app.session_state["draft"] = {
+        "draftId": "d1",
+        "processId": "CO1.REQ.77",
+        "title": "T",
+        "vigency": "vigente",
+        "proposalSections": [],
+        "requirementMatrix": {
+            "warning": "Cruce orientativo",
+            "summary": {"total": 1, "withDeclaredSupport": 1, "externalDocumentRequired": 0, "toVerify": 0},
+            "rows": [{"page": 1, "category": "Técnico / Inventario", "coverage": "respaldo_parcial_declarado",
+                      "companyEvidence": "Inventario: Switch PoE", "fragment": "Debe entregar switch PoE"}],
+        },
+        "evidence": {},
+    }
+    app.session_state["draft_outdated_by_addendum"] = {"processId": "CO1.REQ.77", "version": 2, "sha256": "a" * 64}
+    app.run()
+    assert any("desactualizado" in w.value and "adenda/versión 2" in w.value for w in app.warning)
+    assert any("Cruce automático Pliegos cargados ↔ Empresa" in s.value for s in app.subheader)
+    assert any(b.label == "Regenerar propuesta con nuevo pliego/adenda" for b in app.button)
     assert not app.exception

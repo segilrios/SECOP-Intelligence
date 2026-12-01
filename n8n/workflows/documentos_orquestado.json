@@ -337,17 +337,102 @@
       }
     },
     {
+      "id": "compliance-matrix",
+      "name": "Cruzar requisitos con empresa",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        -120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://processing:8000/v1/documentos/matriz-cumplimiento",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $('Webhook').item.json.headers['x-internal-token'] }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true,
+              "fullResponse": true
+            }
+          }
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({candidates: $('Identificar requisitos').item.json.body.candidates || []}) }}"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "matrix-ok",
+      "name": "Matriz disponible",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1980,
+        -120
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.statusCode === 200 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "note-pliego-cruce",
+      "name": "Nota · Cruce Pliego vs Empresa",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1360,
+        -380
+      ],
+      "parameters": {
+        "content": "## Cruce Pliego PDF vs Empresa (AC14)\n1. **Extraer páginas** lee texto por página y calcula SHA-256.\n2. **Identificar requisitos** extrae obligaciones candidatas con número de página.\n3. **Cruzar requisitos con empresa** compara cada requisito contra perfil, inventario, finanzas, ejecución y experiencia sin afirmar habilitación legal.",
+        "height": 180,
+        "width": 520,
+        "color": 4
+      }
+    },
+    {
       "id": "response",
       "name": "Responder análisis",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
       "position": [
-        1800,
-        -220
+        2200,
+        -160
       ],
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({extraction: $('Extraer páginas').item.json.body, requirements: $('Identificar requisitos').item.json.body} ) }}",
+        "responseBody": "={{ JSON.stringify({extraction: $('Extraer páginas').item.json.body, requirements: $('Identificar requisitos').item.json.body, complianceMatrix: $('Cruzar requisitos con empresa').item.json.statusCode === 200 ? $('Cruzar requisitos con empresa').item.json.body : null} ) }}",
         "options": {
           "responseCode": 200
         }
@@ -364,7 +449,7 @@
       ],
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({extraction: $('Extraer páginas').item.json.body, requirements: {candidates: [], warning: 'No hay texto para analizar'} } ) }}",
+        "responseBody": "={{ JSON.stringify({extraction: $('Extraer páginas').item.json.body, requirements: {candidates: [], warning: 'No hay texto para analizar'}, complianceMatrix: null} ) }}",
         "options": {
           "responseCode": 200
         }
@@ -492,7 +577,7 @@
       "main": [
         [
           {
-            "node": "Responder análisis",
+            "node": "Cruzar requisitos con empresa",
             "type": "main",
             "index": 0
           }
@@ -500,6 +585,35 @@
         [
           {
             "node": "Error de requisitos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cruzar requisitos con empresa": {
+      "main": [
+        [
+          {
+            "node": "Matriz disponible",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Matriz disponible": {
+      "main": [
+        [
+          {
+            "node": "Responder análisis",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder análisis",
             "type": "main",
             "index": 0
           }

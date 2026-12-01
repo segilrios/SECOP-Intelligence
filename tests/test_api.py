@@ -527,3 +527,117 @@ def test_chat_validation_and_errors_are_in_spanish(monkeypatch):
     assert response.json()["error"]["message"] == "La solicitud contiene datos inválidos o incompletos."
     assert response.json()["error"]["retryable"] is False
     assert client.get("/v1/empresa").json()["error"]["message"] == "Acceso interno no autorizado"
+
+
+def test_assistant_confirmation_requires_explicit_approval_and_does_not_expose_token(monkeypatch):
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "internal")
+    calls, evidence = [], []
+    def fake_confirm(payload, token):
+        calls.append(payload)
+        return {"ok": True, "receiptId": str(uuid4()), "proposalId": str(payload.proposalId),
+                "version": payload.version, "persistedAt": "2026-11-30T00:00:00Z"}
+    monkeypatch.setattr("processing.api.approval_confirm", fake_confirm)
+    monkeypatch.setattr("processing.api._agent_evidence_database", lambda: "fixture")
+    monkeypatch.setattr("processing.agent_evidence.store_evidence", lambda *args: evidence.append(args))
+    uid = lambda: str(uuid4())
+    payload = {"sessionId": uid(), "requestId": uid(), "sessionToken": "s" * 40,
+               "actionId": uid(), "proposalId": uid(), "version": 1, "contentHash": "a" * 64,
+               "confirmed": False, "idempotencyKey": uid()}
+    headers = {"X-Internal-Token": "internal"}
+    assert client.post("/v1/asistente/confirmar-registro", headers=headers, json=payload).status_code == 409
+    assert not calls
+    payload["confirmed"] = True
+    assert client.post("/v1/asistente/confirmar-registro", json=payload).status_code == 401
+    assert not calls
+    result = client.post("/v1/asistente/confirmar-registro", headers=headers, json=payload)
+    assert result.status_code == 200 and result.json()["receiptId"]
+    assert len(calls) == 1 and len(evidence) == 1
+    assert payload["sessionToken"] not in str(evidence)
+    assert evidence[0][-1]["actionId"] == payload["actionId"]
+
+
+def test_assistant_company_supports_query_and_returns_profile_summaries(monkeypatch, tmp_path):
+    import hashlib
+    fixture = Path(__file__).parent / "fixtures" / "empresa_fixture.csv"
+    raw_bytes = fixture.read_bytes()
+    (tmp_path / "empresa_dummy.csv").write_bytes(raw_bytes)
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "internal")
+    monkeypatch.setenv("COMPANY_DIR", str(tmp_path))
+    monkeypatch.setenv("COMPANY_FILE", "empresa_dummy.csv")
+    monkeypatch.setenv("ASSISTANT_SYNTHETIC_COMPANY_SHA256", hashlib.sha256(raw_bytes).hexdigest())
+    res = client.get("/v1/empresa-asistente?q=cable", headers={"X-Internal-Token": "internal"})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["query"] == "cable"
+    assert any("cable" in item["description"].lower() for item in body["matchingInventory"])
+    assert "financeSummary" in body and "capacitySummary" in body and "experienceSummary" in body
+
+
+def test_assistant_opportunities_supports_process_id_and_query(monkeypatch):
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "internal")
+    monkeypatch.setattr("processing.api._agent_evidence_database", lambda: "fixture")
+    monkeypatch.setattr("processing.agent_evidence.store_evidence", lambda *args: None)
+    monkeypatch.setattr("processing.api.process_by_id", lambda pid: {
+        "processId": pid, "title": "Compra laptops", "entity": "Entidad X",
+        "vigency": "vigente", "raw": {"departamento_entidad": "Caldas", "ciudad_entidad": "Manizales",
+                                      "codigo_principal_de_categoria": "V1.43211500"}})
+    monkeypatch.setattr("processing.api.search_processes", lambda **kwargs: {
+        "items": [{"processId": "CO1.REQ.2", "title": "Redes", "vigency": "vigente",
+                   "raw": {"departamento_entidad": "Risaralda"}}],
+        "retrievedAt": "2026-11-30T00:00:00Z", "source": "fixture", "filters": kwargs, "warning": "w"})
+    uid = str(uuid4())
+    headers = {"X-Internal-Token": "internal"}
+    by_id = client.get(f"/v1/asistente/oportunidades?sessionId={uid}&requestId={uid}&processId=CO1.REQ.123", headers=headers)
+    assert by_id.status_code == 200
+    assert by_id.json()["items"][0]["department"] == "Caldas"
+    assert "raw" not in by_id.json()["items"][0]
+    by_q = client.get(f"/v1/asistente/oportunidades?sessionId={uid}&requestId={uid}&q=redes&onlyVigente=1", headers=headers)
+    assert by_q.status_code == 200
+    assert by_q.json()["items"][0]["department"] == "Risaralda"
+
+
+def test_compliance_matrix_endpoint_matches_company(monkeypatch, tmp_path):
+    fixture = Path(__file__).parent / "fixtures" / "empresa_fixture.csv"
+    (tmp_path / "empresa_dummy.csv").write_bytes(fixture.read_bytes())
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "internal")
+    monkeypatch.setenv("COMPANY_DIR", str(tmp_path))
+    monkeypatch.setenv("COMPANY_FILE", "empresa_dummy.csv")
+    res = client.post(
+        "/v1/documentos/matriz-cumplimiento",
+        headers={"X-Internal-Token": "internal"},
+        json={"candidates": [{"page": 1, "fragment": "El proveedor deberá suministrar cableado y Cámara de Comercio."}]},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["summary"]["total"] == 1
+    assert len(body["rows"]) == 1
+
+
+def test_assistant_scenarios_tool_computes_deterministic_and_asks_missing_costs(monkeypatch, tmp_path):
+    fixture = Path(__file__).parent / "fixtures" / "empresa_fixture.csv"
+    (tmp_path / "empresa_dummy.csv").write_bytes(fixture.read_bytes())
+    monkeypatch.setenv("INTERNAL_WEBHOOK_TOKEN", "internal")
+    monkeypatch.setenv("COMPANY_DIR", str(tmp_path))
+    monkeypatch.setenv("COMPANY_FILE", "empresa_dummy.csv")
+    monkeypatch.setattr("processing.api._agent_evidence_database", lambda: "fixture")
+    saved = []
+    monkeypatch.setattr("processing.agent_evidence.store_evidence", lambda *args: saved.append(args[3]))
+    uid = str(uuid4())
+    headers = {"X-Internal-Token": "internal"}
+
+    missing_costs = client.get(f"/v1/asistente/escenarios?sessionId={uid}&requestId={uid}&budget=350000000", headers=headers)
+    assert missing_costs.status_code == 200
+    assert missing_costs.json()["needsUserCosts"] is True
+    assert missing_costs.json()["probability"] is None
+
+    ok = client.get(
+        f"/v1/asistente/escenarios?sessionId={uid}&requestId={uid}&budget=350000000&direct=240000000&indirect=25000000&minMargin=0.15&strategy=competitividad",
+        headers=headers,
+    )
+    assert ok.status_code == 200
+    data = ok.json()
+    assert data["needsUserCosts"] is False
+    assert data["strategy"] == "competitividad"
+    assert data["probability"] is None
+    assert len(data["scenarios"]) >= 1
+    assert saved == ["escenarios", "escenarios"]

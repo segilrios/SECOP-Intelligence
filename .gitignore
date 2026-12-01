@@ -23,6 +23,11 @@ data/logs/**
 models/
 *.pem
 *.key
+BD_Contratista_SECOP_Masiva.xlsx
+.agents/
+skill_design/
+skills-lock.json
+.codegraph/
 !data/raw/**/
 !data/incoming/**/
 !data/processed/**/

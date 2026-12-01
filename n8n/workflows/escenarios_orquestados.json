@@ -369,6 +369,22 @@
           "responseCode": 200
         }
       }
+    },
+    {
+      "id": "note-escenarios",
+      "name": "Nota · Motor de Escenarios AC16-17",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        760,
+        -260
+      ],
+      "parameters": {
+        "content": "## Motor determinista de escenarios (AC16–17)\n1. **Calcular costo base** valida importes finitos en Decimal COP.\n2. **Generar escenarios** evalúa malla discreta bajo estrategia (`equilibrado`, `rentabilidad`, `competitividad`), verifica margen y liquidez, y mantiene `probability = null`.",
+        "height": 170,
+        "width": 520,
+        "color": 4
+      }
     }
   ],
   "connections": {

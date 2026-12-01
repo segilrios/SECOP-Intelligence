@@ -4,12 +4,12 @@ La instancia local mantiene nueve workflows activos. Sus nueve definiciones repr
 
 | Definición activa | Responsabilidad |
 |---|---|
-| `radar_orquestado.json` | Consulta SECOP de oportunidades, evaluación de afinidad y expediente por ID. Incluye una rama opcional de borrador narrativo detrás de gates oficiales/empresariales/documentales. |
+| `radar_orquestado.json` | Consulta SECOP dirigida por UNSPSC empresarial, filtros (`q`, `department`, `onlyVigente`) y exclusión de fechas nulas; evaluación de afinidad multicriterio y expediente por ID con rama narrativa detrás de gates. |
 | `consultas_orquestadas.json` | Empresa, alertas, caja y consultas empresariales agrupadas. |
-| `agente_orquestado.json` | Chat-control, memoria y herramientas de lectura de empresa y radar; OpenRouter con Gemini 3.7 Flash y temperatura 0. |
+| `agente_orquestado.json` | Chat-control, memoria PostgreSQL y seis herramientas (`Inventario ficticio`, `Radar SECOP`, `Oportunidades_SECOP`, `Simular_escenarios`, `Guia_registro`, `Registrar_confirmado` ligada exclusivamente al objeto `approval` autenticado); OpenRouter con Gemini 3.7 Flash, temperatura 0 y `saveDataSuccessExecution: "none"`. |
 | `confirmacion_orquestada.json` | Inicio de sesión del aprobador, preparación, confirmación y consulta de registros. |
-| `escenarios_orquestados.json` | Escenarios financieros y validación de entradas/resultados. |
-| `documentos_orquestado.json` | Extracción local de páginas y detección de candidatos de requisitos. |
+| `escenarios_orquestados.json` | Escenarios financieros y validación de entradas/resultados (`Calcular costo base → Generar escenarios`). |
+| `documentos_orquestado.json` | Extracción local de páginas, detección de candidatos de requisitos y cruce automático `Cruzar requisitos con empresa` (`/v1/documentos/matriz-cumplimiento`). |
 | `documentos_versionar.json` | Registro/versionado de documentos por proceso con hash y transacciones seguras. |
 | `empresa_orquestada.json` | Consulta y sincronización del snapshot empresarial versionado. |
 | `sincronizacion_orquestada.json` | Sincronización programada de empresa, consulta SECOP acotada, importación y generación de alertas. |
@@ -22,7 +22,7 @@ El caso de prueba actual `CO1.REQ.4431013` está en Borrador y usa datos sintét
 
 ## Integridad y límites
 
-- `OPENROUTER_MODEL=google/gemini-3.7-flash`; el chat-control permite hasta 10 iteraciones, mientras la redacción usa una sola llamada, máximo 1.200 tokens y cero reintentos.
+- `OPENROUTER_MODEL=google/gemini-3.7-flash`; el chat-control permite hasta 10 iteraciones, mientras la redacción usa una sola llamada, máximo 8.192 tokens y cero reintentos.
 - La credencial OpenRouter vive en n8n, enlazada a los nodos; no se copian claves a JSON/Git.
 - Las consultas comparables son temporales y agregadas por UNSPSC/tipo; no hay barrido masivo ni persistencia de proveedores.
 - El expediente se conserva como interno; estados no vigentes, falta de evidencia y datos sintéticos bloquean el uso comercial.

@@ -20,25 +20,25 @@ SLIDES = [
         "El modelo resume y redacta; cálculos y confirmaciones usan componentes controlados.",
         "No certifica elegibilidad, no firma y no presenta ofertas automáticamente."]),
     ("Demostración", "Conversación, consulta, control y artefacto", [
-        "Mostrar memoria por sesión y una nueva sesión, más consulta a la fuente sintética.",
-        "Probar sin confirmación y luego con confirmación; enseñar el recibo verificable.",
-        "Presentar comparables y descargar el expediente; ensayo cronometrado pendiente."]),
+        "Mostrar memoria por sesión, recuperación al recargar (?session=) y nueva sesión aislada.",
+        "Consultar oportunidades recomendadas por UNSPSC, probar sin y con confirmación controlada.",
+        "Presentar comparables y descargar el expediente; ensayo cronometrado integrado pendiente."]),
     ("Diseño en n8n", "Agente, memoria y herramientas", [
-        "Workflow agente en producción local: OpenRouter temperatura 0 y memoria PostgreSQL por sesión.",
-        "Cuatro herramientas: empresa sintética, radar, oportunidades y guía de registro.",
-        "La guía devuelve intención no persistida; confirmar exige sesión y control humano separado."]),
+        "Workflow agente en producción local: OpenRouter temp 0, memoria e historial PostgreSQL.",
+        "Cinco herramientas: empresa sintética, radar UNSPSC, oportunidades, guía y Registrar_confirmado.",
+        "Registrar_confirmado solo ejecuta el registro interno tras formulario autenticado con casilla."]),
     ("Diseño SDD", "De criterios a implementación y evidencia", [
         "SPEC define historias y criterios; PLAN fija arquitectura y riesgos; TASKS registra estado.",
-        "Evidencias T03, T06, T08 y T19 documentan pruebas y límites de cada recorrido.",
-        "Se eligieron consultas históricas agregadas acotadas para reducir almacenamiento."]),
+        "Evidencias T03, T05, T06, T19 y T21 documentan pruebas, capturas y límites de cada recorrido.",
+        "Se eligieron consultas históricas agregadas acotadas y UI web accesible en modo Operate."]),
     ("Grounding y controles", "Fuentes, confirmación y errores", [
         "Datos de empresa sintéticos, SECOP y versiones de documentos muestran fuente y fecha.",
-        "La confirmación de registro usa sesión, versión, hash e idempotencia; el chat no confirma.",
+        "La confirmación usa sesión, versión, hash e idempotencia vía agente; el texto libre no confirma.",
         "Vigencia y pliegos faltantes bloquean la preparación para presentar una oferta real."]),
     ("Evaluación", "Criterios, pruebas y límites", [
-        "La suite final registró 146 pruebas aprobadas y una advertencia de deprecación.",
-        "Confirmación sintética con replay se probó por separado; falta ensayo integrado de demo.",
-        "Prueba live: sesión A recordó NARANJA-742; sesión B respondió DESCONOCIDO."]),
+        "La suite final registró 162 pruebas aprobadas y una advertencia de deprecación.",
+        "Prueba live radar: 100 procesos filtrados por UNSPSC y 37 vigentes con afinidad explicable.",
+        "Prueba live chat: memoria, recarga (VERDE-508 / []) y rechazo sin sesión aprobada."]),
     ("Limitaciones", "Trabajo futuro", [
         "La empresa es sintética; se requieren datos verificables, pliegos y revisión antes de ofertar.",
         "Sin resultados por participante no se estima probabilidad empresarial de adjudicación.",

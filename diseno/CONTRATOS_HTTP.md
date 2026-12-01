@@ -11,6 +11,8 @@ Request: `{"sessionId":"UUID estable", "chatInput":"texto 1..10000 chars", "requ
 
 Las herramientas internas del agente incluyen lectura de empresa sintética, radar, consulta acotada de diez procesos recientes de SECOP y guía para preparar un registro. La guía devuelve, cuando el mensaje actual contiene un ID válido, `pendingAction` con `type=prepare_registration`, `processId`, `persisted=false`, `requiresAuthentication=true` y `requiresHumanConfirmation=true`. Es una intención de navegación, no una acción pendiente persistida ni un registro comercial. La preparación y confirmación efectivas se realizan por el workflow de aprobación separado; el agente no recibe contraseñas ni tokens de aprobación. Cada resultado se asocia a la sesión y solicitud para la evidencia.
 
+Tras la preparación y revisión autenticadas, el formulario puede llamar `/chat-control` con `approval` estructurado: `sessionToken`, `actionId`, `proposalId`, `version`, `contentHash`, `confirmed: true` e `idempotencyKey`. Solo se envía al pulsar Confirmar con la casilla marcada. El agente recibe una instrucción fija sin credenciales; la herramienta `Registrar_confirmado` toma esos campos de la solicitud, no del modelo, y llama al backend transaccional existente. Sin ese objeto, una llamada de la herramienta es inválida; el texto libre no autoriza escrituras. El backend vincula sesión y acción, comprueba versión, hash, expiración e idempotencia. La respuesta `registrationReceipt` se adjunta solo desde evidencia ligada a sesión, solicitud y acción coincidentes; el modelo no la fabrica. El workflow del agente no guarda datos de ejecuciones para proteger el token. Si no llega recibo, consultar Registros antes de reintentar. La operación registra seguimiento interno, nunca envía ofertas a SECOP.
+
 ## Otros endpoints
 | Método/path | Entrada | Salida |
 |---|---|---|
@@ -28,6 +30,9 @@ Las herramientas internas del agente incluyen lectura de empresa sintética, rad
 | GET /jobs | sessionId, jobId | status, progress, result/error |
 | GET /sistema | sessionId | latest sync, checkpoint, failures, modelStatus |
 | POST /confirmar | contrato siguiente | receipt |
+| POST /v1/documentos/matriz-cumplimiento | `candidates` o `pages` (`X-Internal-Token`) | `{rows, summary, warning}` cruce orientativo Pliego ↔ Empresa (`respaldo_parcial_declarado`, `requiere_soporte_externo`, `por_verificar`) |
+| GET /v1/asistente/escenarios | `sessionId`, `requestId`, `budget`, `direct?`, `indirect?`, `minMargin?`, `strategy?` | escenarios decimales deterministas (`needsUserCosts=true` si falta `direct`, `probability=null`) y evidencia persistida |
+| GET /chat-historial | sessionId (UUID en query) | `{sessionId, messages:[{role, content}]}` desde `public.secop_chat_history` (SQL parametrizado `$1`, requiere `X-Internal-Token`; 401/422 si falta token o UUID) |
 
 Filtros allowlist, límites, parámetros SQL ligados. GET no escribe negocio. JobId ligado a propietario o scope autorizado. 400 entrada inválida, 401/403 autorización, 404 recurso, 409 versión/estado obsoleto, 422 datos insuficientes para acción requerida, 429 límite, 502 dependencia, 503 servicio, 504 timeout; mensaje en español, `error:{code,message,retryable,requestId}`. No exponer secretos, stack traces ni datos de otra sesión.
 

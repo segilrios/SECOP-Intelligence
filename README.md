@@ -42,7 +42,10 @@ El agente usa el modelo `google/gemini-3.7-flash` a través de la credencial Ope
 2. Genera la contraseña de aprobación local con `scripts/configurar_aprobador.py`; protege `.env` y `data/security/aprobador_inicial.txt` con permisos `0600`.
 3. Convierte el libro empresarial solo según `data/empresa/README.md`. El conversor no sustituye el original y los archivos empresariales no se versionan.
 4. Ejecuta `docker compose up -d --build`, confirma `docker compose ps` y revisa migraciones existentes antes de aplicar cambios sobre un volumen con datos.
-5. El proxy Caddy genera una CA local. El certificado está en `data/security/caddy-local-root.crt`. HTTPS en `https://localhost:8443` respondió HTTP 200 y verificó TLS al pasarle ese certificado a `curl`. No está importado aún en el perfil NSS: `certutil` no está instalado. Consulta `evidencias/T21/README.md` para importarlo en Firefox/NSS del usuario; no se modifica el trust store global.
+5. El proxy Caddy genera una CA local. El certificado está en `data/security/caddy-local-root.crt`. HTTPS en `https://localhost:8443` respondió HTTP 200 y verificó TLS al pasarle ese certificado a `curl`. `certutil` no está instalado en este equipo y no se toca el trust store global; para confiar en la CA en el navegador, impórtalo manualmente:
+   - **Chrome:** `chrome://certificate-manager/localcerts/usercerts` (o *Configuración → Privacidad y seguridad → Seguridad → Gestionar certificados → Autoridades → Importar*).
+   - **Firefox:** *Ajustes → Privacidad y seguridad → Certificados → Ver certificados → Autoridades → Importar* y marcar *Confiar en esta CA para identificar sitios web*.
+   Ver detalle en `evidencias/T21/README.md`.
 
 ## Verificación
 

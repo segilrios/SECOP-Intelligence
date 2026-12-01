@@ -184,3 +184,73 @@ def test_demo_is_identified_in_each_export():
     with ZipFile(BytesIO(render_internal_draft_zip(draft))) as archive:
         assert json.loads(archive.read('manifest.json'))['syntheticDemo'] is True
         assert json.loads(archive.read('interno/secciones_propuesta.json'))['submissionAllowed'] is False
+
+
+def test_exports_format_cop_ranges_without_raw_python_dicts():
+    import xml.etree.ElementTree as ET
+    from io import BytesIO
+    from zipfile import ZipFile
+    from openpyxl import load_workbook
+    from pypdf import PdfReader
+    from processing.documents import render_partial_draft_docx, render_partial_draft_pdf, render_proposal_packet_xlsx
+
+    draft = partial_draft(
+        {"processId": "CO1.REQ.9001", "title": "Renovación red Wi-Fi", "budgetCop": "350000000", "raw": {}},
+        {"sha256": "snapshot", "inventory": [], "synthetic": True},
+        {"source": "SECOP fixture", "retrievedAt": "2026-11-30", "filters": {}},
+    )
+    draft["companyAssessment"] = {
+        "status": "demo_only",
+        "dimensions": {
+            "finances": {"latestPeriod": "2026-11", "latestRecordCount": 2,
+                         "liquidityCopRange": {"min": "15000000", "max": "180000000"},
+                         "projectLimitCopRange": {"min": "120000000", "max": "350000000"}},
+            "operationalCapacity": {"latestPeriod": "2026-11", "declaredPeopleAcrossRows": 20,
+                                    "earliestStartDaysRange": {"min": "2", "max": "15"}},
+            "experience": {"opportunityUnspsc": "43222600", "declaredRecordsWithExactUnspsc": 4, "declaredRecordsTotal": 10},
+        },
+    }
+    draft["proposalSections"] = [
+        {"id": "executive_summary", "title": "Resumen ejecutivo", "status": "borrador_para_revision_humana",
+         "content": "Propuesta ejecutiva clara.\n- Punto técnico verificado.", "sources": [{"source": "SECOP", "recordId": "CO1.REQ.9001"}],
+         "humanReviewRequired": True}
+    ]
+    pdf_text = "\n".join(page.extract_text() for page in PdfReader(BytesIO(render_partial_draft_pdf(draft))).pages)
+    assert "$350.000.000 COP" in pdf_text
+    assert "$15.000.000 COP a $180.000.000 COP" in pdf_text
+    assert "{'min'" not in pdf_text
+    with ZipFile(BytesIO(render_partial_draft_docx(draft))) as doc:
+        docx_text = " ".join(ET.fromstring(doc.read("word/document.xml")).itertext())
+    assert "$15.000.000 COP a $180.000.000 COP" in docx_text
+    assert "{'min'" not in docx_text
+    book = load_workbook(BytesIO(render_proposal_packet_xlsx(draft)), data_only=True)
+    assert book["Finanzas"]["B4"].value == "$15.000.000 COP a $180.000.000 COP"
+
+
+def test_secop_ii_presentation_letter_and_checklist_in_exports():
+    import xml.etree.ElementTree as ET
+    from io import BytesIO
+    from zipfile import ZipFile
+    from pypdf import PdfReader
+    from processing.documents import (build_secop_checklist_rows, build_secop_presentation_letter,
+                                      render_partial_draft_docx, render_partial_draft_pdf)
+
+    company = {"sha256": "s", "inventory": [], "synthetic": True,
+               "companyData": {"perfil": [{"data": {"razon_social": "Empresa Demo SAS"}}]}}
+    draft = partial_draft({"processId": "CO1.REQ.77", "title": "Soporte red", "entity": "Ministerio",
+                           "budgetCop": "1000", "raw": {}}, company,
+                          {"source": "fixture", "retrievedAt": "2026-11-30", "filters": {}})
+    assert draft["companyProfile"]["razon_social"] == "Empresa Demo SAS"
+    letter = build_secop_presentation_letter(draft)
+    assert "FORMATO 1" in letter and "CO1.REQ.77" in letter and "Ministerio" in letter
+    assert "Empresa Demo SAS (DATOS FICTICIOS DE DEMOSTRACIÓN)" in letter
+    assert "[Completar por representante legal]" in letter
+    assert "Ley 789 de 2002" in letter and "NO FIRMADO NI PRESENTADO" in letter
+    blocks = [row["Bloque"] for row in build_secop_checklist_rows(draft)]
+    assert blocks == ["Formato 1", "Bloque A1", "Bloque A2", "Bloque A3", "Bloque A4", "Bloque B", "Bloque C"]
+    pdf_text = " ".join(p.extract_text() for p in PdfReader(BytesIO(render_partial_draft_pdf(draft))).pages)
+    assert "FORMATO 1" in pdf_text and "Bloque A3" in pdf_text
+    with ZipFile(BytesIO(render_partial_draft_docx(draft))) as doc:
+        docx_text = " ".join(ET.fromstring(doc.read("word/document.xml")).itertext())
+    assert "FORMATO 1" in docx_text and "Bloque C" in docx_text
+

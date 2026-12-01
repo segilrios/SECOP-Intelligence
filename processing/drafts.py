@@ -34,12 +34,27 @@ def partial_draft(opportunity, company_snapshot, source_result):
         "checkedAt": source_result.get("retrievedAt"),
     }
     prediction = (comparables or {}).get("prediction") if isinstance(comparables, dict) else None
+    perfil_rows = (company_snapshot.get("companyData") or {}).get("perfil") or []
+    first_profile = (perfil_rows[0].get("data") or {}) if perfil_rows and isinstance(perfil_rows[0], dict) else {}
+    company_profile = {
+        key: first_profile[key]
+        for key in (
+            "razon_social",
+            "objeto_social",
+            "codigos_unspsc",
+            "departamentos_admitidos",
+            "certificaciones",
+            "servicios_principales",
+        )
+        if first_profile.get(key) not in (None, "")
+    }
     return {"draftId": str(uuid4()), "status": "partial", "processId": process_id,
             "title": opportunity.get("title"), "entity": opportunity.get("entity"),
             "budgetCop": opportunity.get("budgetCop"), "sourceStatus": opportunity.get("sourceStatus"),
             "sourceUrl": opportunity.get("sourceUrl"), "eligibility": "por_verificar",
             "vigency": vigency, "deadlineAt": opportunity.get("deadlineAt"),
             "officialCheck": official_check,
+            "companyProfile": company_profile,
             "companyAssessment": assessment,
             "historicalComparables": comparables,
             "submissionAllowed": False,

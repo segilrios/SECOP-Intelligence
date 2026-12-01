@@ -19,14 +19,111 @@ PROCESS_FIELDS = (
     "proveedores_unicos_con,numero_de_lotes"
 )
 
+_CODE = re.compile(r"(?<!\d)(\d{8})(?!\d)")
+_DEPARTMENT = re.compile(r"^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9 .,'-]+$")
+
+
 class SecopError(RuntimeError):
     pass
+
+
+def _quote(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
+def extract_company_unspsc_codes(company_data: dict | None, limit: int = 30) -> list[str]:
+    """Extract unique 8-digit UNSPSC codes declared in company profile and experience."""
+    if not isinstance(company_data, dict):
+        return []
+    codes: list[str] = []
+    seen: set[str] = set()
+    for section in ("perfil", "experiencia"):
+        rows = company_data.get(section)
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            data = row.get("data") if isinstance(row, dict) else None
+            if not isinstance(data, dict):
+                continue
+            for field in ("codigos_unspsc", "codigo_unspsc"):
+                value = data.get(field)
+                if value is None:
+                    continue
+                for code in _CODE.findall(str(value)):
+                    if code not in seen:
+                        seen.add(code)
+                        codes.append(code)
+                        if len(codes) >= limit:
+                            return codes
+    return codes
 
 
 def latest_processes(limit=20):
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
         raise ValueError("El límite debe estar entre 1 y 100")
-    params = {"$select": PROCESS_FIELDS, "$order": "fecha_de_publicacion_del DESC", "$limit": limit}
+    params = {
+        "$select": PROCESS_FIELDS,
+        "$where": "fecha_de_publicacion_del IS NOT NULL",
+        "$order": "fecha_de_publicacion_del DESC",
+        "$limit": limit,
+    }
+    request = Request(RESOURCE + "?" + urlencode(params), headers={"Accept": "application/json"})
+    try:
+        from processing.comparables import _rate_limit
+        _rate_limit()
+        with urlopen(request, timeout=20) as response:
+            rows = json.load(response)
+    except (HTTPError, URLError, TimeoutError, ValueError, OSError) as exc:
+        raise SecopError("No fue posible consultar SECOP. Inténtalo nuevamente.") from exc
+    return present_processes(rows, retrieved_at=datetime.now(timezone.utc).isoformat(), filters=params)
+
+
+def search_processes(*, limit=50, unspsc_codes=None, query=None, department=None,
+                     only_published=True, only_vigente=False, now=None):
+    """Query SECOP II processes with validated filters, avoiding NULL-first ordering."""
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
+        raise ValueError("El límite debe estar entre 1 y 100")
+    clauses = ["fecha_de_publicacion_del IS NOT NULL"]
+    if only_published:
+        clauses.append("estado_del_procedimiento = 'Publicado'")
+    if only_vigente:
+        from zoneinfo import ZoneInfo
+        bogota = ZoneInfo("America/Bogota")
+        current = (now or datetime.now(bogota)).astimezone(bogota)
+        clauses.append("fecha_de_recepcion_de > " + _quote(current.strftime("%Y-%m-%dT%H:%M:%S")))
+    if unspsc_codes:
+        valid_codes = []
+        seen = set()
+        for raw_code in unspsc_codes:
+            code = re.sub(r"^V1\.", "", str(raw_code or "").strip())
+            if not re.fullmatch(r"\d{8}", code):
+                raise ValueError("El código UNSPSC debe tener 8 dígitos")
+            if code not in seen:
+                seen.add(code)
+                valid_codes.append("'V1." + code + "'")
+                if len(valid_codes) >= 30:
+                    break
+        if valid_codes:
+            clauses.append("codigo_principal_de_categoria in (" + ",".join(valid_codes) + ")")
+    if department is not None and str(department).strip():
+        dept = re.sub(r"\s+", " ", str(department).strip())
+        if len(dept) > 80 or not _DEPARTMENT.fullmatch(dept):
+            raise ValueError("El departamento contiene caracteres no admitidos")
+        escaped_dept = dept.replace("'", "''").replace("%", "").replace("_", "")
+        if escaped_dept:
+            clauses.append("upper(departamento_entidad) like upper('%" + escaped_dept + "%')")
+    params = {
+        "$select": PROCESS_FIELDS,
+        "$where": " AND ".join(clauses),
+        "$order": "fecha_de_publicacion_del DESC",
+        "$limit": limit,
+    }
+    if query is not None and str(query).strip():
+        cleaned = re.sub(r"[\x00-\x1f\x7f]+", " ", str(query)).strip()
+        if len(cleaned) > 100:
+            raise ValueError("La consulta de búsqueda supera 100 caracteres")
+        if cleaned:
+            params["$q"] = cleaned
     request = Request(RESOURCE + "?" + urlencode(params), headers={"Accept": "application/json"})
     try:
         from processing.comparables import _rate_limit

@@ -14,7 +14,15 @@ from pydantic import BaseModel, Field, field_validator
 
 from processing.company import CompanyError, MappingError, SourceChangedError, read_company
 from processing.optimization import evaluate_scenario
-from processing.secop import SecopError, latest_processes, present_processes
+from processing.secop import (
+    RESOURCE,
+    SecopError,
+    extract_company_unspsc_codes,
+    latest_processes,
+    present_processes,
+    process_by_id,
+    search_processes,
+)
 
 app = FastAPI(title="SECOP processing", docs_url=None, redoc_url=None)
 
@@ -137,8 +145,105 @@ def demo_company(x_internal_token: str | None = Header(default=None)):
     return snapshot
 
 
+def _summarize_company_sections(sections: dict) -> dict:
+    from processing.company_fit import _count_people, _months, _records, _string_range
+
+    perfil_rows = _records(sections, "perfil")
+    perfil_raw = perfil_rows[0] if perfil_rows else {}
+    company_profile = {
+        key: perfil_raw[key]
+        for key in (
+            "razon_social",
+            "servicios_principales",
+            "departamentos_admitidos",
+            "ciudades_admitidas",
+            "codigos_unspsc",
+            "certificaciones",
+            "anios_experiencia",
+        )
+        if perfil_raw.get(key) not in (None, "")
+    }
+    finance = _records(sections, "finanzas")
+    finance_months = _months(finance)
+    finance_latest = finance_months[-1] if finance_months else None
+    current_finance = [row for row in finance if finance_latest and str(row.get("periodo_mes", ""))[:7] == finance_latest]
+    capacity = _records(sections, "ejecucion")
+    capacity_months = _months(capacity)
+    capacity_latest = capacity_months[-1] if capacity_months else None
+    current_capacity = [row for row in capacity if capacity_latest and str(row.get("periodo_mes", ""))[:7] == capacity_latest]
+    roles = sorted({str(row.get("rol_competencia")).strip() for row in current_capacity if row.get("rol_competencia")})
+    experience = _records(sections, "experiencia")
+    exp_codes = sorted({str(row.get("codigo_unspsc")).strip() for row in experience if row.get("codigo_unspsc")})
+    return {
+        "companyProfile": company_profile,
+        "financeSummary": {
+            "latestPeriod": finance_latest,
+            "recordCount": len(current_finance),
+            "projectLimitCopRange": _string_range(current_finance, "cuantia_maxima_proyecto_cop"),
+            "liquidityCopRange": _string_range(current_finance, "liquidez_disponible_cop"),
+            "note": "Los cortes financieros no equivalen a saldo de caja disponible.",
+        },
+        "capacitySummary": {
+            "latestPeriod": capacity_latest,
+            "recordCount": len(current_capacity),
+            "declaredPeople": _count_people(current_capacity),
+            "roles": roles[:10],
+        },
+        "experienceSummary": {
+            "totalRecords": len(experience),
+            "unspscCodes": exp_codes[:15],
+            "examples": [
+                {
+                    "service": str(row.get("servicio_ejecutado") or "")[:140],
+                    "unspsc": row.get("codigo_unspsc"),
+                    "actStatus": row.get("estado_acta"),
+                }
+                for row in experience[:5]
+            ],
+        },
+    }
+
+
+def _inventory_sample(inventory: list, query: str | None) -> tuple[list, list]:
+    def format_item(item):
+        return {
+            "sku": item.get("sku"),
+            "description": str(item.get("description") or "")[:140],
+            "unit": item.get("unit"),
+            "quantity": item.get("quantity"),
+            "unitCostCop": item.get("unitCostCop"),
+        }
+
+    # Pick diverse representative items by first two words when no query is given.
+    sample = []
+    seen_prefixes = set()
+    for item in inventory:
+        prefix = " ".join(str(item.get("description") or "").casefold().split()[:2])
+        if prefix not in seen_prefixes:
+            seen_prefixes.add(prefix)
+            sample.append(format_item(item))
+            if len(sample) >= 10:
+                break
+    if not sample:
+        sample = [format_item(item) for item in inventory[:10]]
+    q_clean = re.sub(r"\s+", " ", str(query or "").strip())[:80]
+    if not q_clean:
+        return sample, []
+    from processing.relevance import _normalize_text, _tokens
+    query_tokens = set(_tokens(q_clean)) or {tok for tok in _normalize_text(q_clean).split() if tok}
+    matches = []
+    for item in inventory:
+        desc = str(item.get("description") or "")
+        item_tokens = set(_tokens(desc))
+        if (query_tokens & item_tokens) or (_normalize_text(q_clean) in _normalize_text(desc)):
+            matches.append(format_item(item))
+            if len(matches) >= 15:
+                break
+    return sample, matches
+
+
 @app.get("/v1/empresa-asistente")
-def assistant_company(x_internal_token: str | None = Header(default=None)):
+def assistant_company(q: str | None = None, x_internal_token: str | None = Header(default=None)):
     """Return a bounded summary only for the explicitly designated synthetic snapshot."""
     snapshot = company(x_internal_token)
     permitted_hash = os.environ.get("ASSISTANT_SYNTHETIC_COMPANY_SHA256", "")
@@ -146,18 +251,21 @@ def assistant_company(x_internal_token: str | None = Header(default=None)):
         raise HTTPException(status_code=403, detail="La versión empresarial no está habilitada para el asistente")
     inventory = snapshot.get("inventory", [])
     sections = snapshot.get("companyData", {})
+    sample_items, matching_items = _inventory_sample(inventory, q)
+    summary = _summarize_company_sections(sections)
     return {
         "synthetic": True,
         "source": "CSV empresarial sintético",
         "sha256": snapshot["sha256"],
         "availableItems": len(inventory),
-        "sampleInventory": [{"description": str(item.get("description") or "")[:120],
-                             "unit": item.get("unit"), "quantity": item.get("quantity")}
-                            for item in inventory[:5]],
+        "query": q.strip()[:80] if isinstance(q, str) and q.strip() else None,
+        "sampleInventory": sample_items,
+        "matchingInventory": matching_items,
         "sectionCounts": {name: len(rows) for name, rows in sections.items()},
         "cashBalanceCop": snapshot.get("cashBalanceCop"),
         "limitations": snapshot.get("limitations", []),
-        "warning": "Muestra parcial; no extrapolar las existencias ni inferir habilitación.",
+        "warning": "Muestra parcial con datos sintéticos; no extrapolar existencias ni inferir habilitación.",
+        **summary,
     }
 
 
@@ -169,10 +277,11 @@ def _agent_evidence_database():
 
 
 @app.get("/v1/asistente/empresa")
-def assistant_company_tool(sessionId: UUID, requestId: UUID, x_internal_token: str | None = Header(default=None)):
+def assistant_company_tool(sessionId: UUID, requestId: UUID, q: str | None = None,
+                           x_internal_token: str | None = Header(default=None)):
     from processing.agent_evidence import store_evidence
 
-    result = assistant_company(x_internal_token)
+    result = assistant_company(q=q, x_internal_token=x_internal_token)
     try:
         store_evidence(_agent_evidence_database(), sessionId, requestId, "empresa", result["source"], result)
     except Exception as exc:
@@ -181,13 +290,23 @@ def assistant_company_tool(sessionId: UUID, requestId: UUID, x_internal_token: s
 
 
 @app.get("/v1/asistente/radar")
-def assistant_radar_tool(sessionId: UUID, requestId: UUID, x_internal_token: str | None = Header(default=None)):
+def assistant_radar_tool(sessionId: UUID, requestId: UUID, q: str | None = None,
+                         department: str | None = None, onlyVigente: str | None = None,
+                         x_internal_token: str | None = Header(default=None)):
+    from urllib.parse import urlencode
     from urllib.request import Request, urlopen
     from processing.agent_evidence import store_evidence
 
     authorize(x_internal_token)
+    params = {"compact": "1"}
+    if isinstance(q, str) and q.strip():
+        params["q"] = re.sub(r"[\x00-\x1f\x7f]+", " ", q.strip())[:80]
+    if isinstance(department, str) and department.strip():
+        params["department"] = re.sub(r"[\x00-\x1f\x7f]+", " ", department.strip())[:60]
+    if isinstance(onlyVigente, str) and onlyVigente.strip():
+        params["onlyVigente"] = onlyVigente.strip()[:10]
     # The dashboard uses the same n8n workflow. Its compact mode omits raw records.
-    request = Request("http://n8n:5678/webhook/v1/afinidad-orquestada?compact=1",
+    request = Request("http://n8n:5678/webhook/v1/afinidad-orquestada?" + urlencode(params),
                       headers={"X-Internal-Token": x_internal_token})
     try:
         with urlopen(request, timeout=40) as response:
@@ -202,17 +321,54 @@ def assistant_radar_tool(sessionId: UUID, requestId: UUID, x_internal_token: str
 
 
 @app.get("/v1/asistente/oportunidades")
-def assistant_opportunities_tool(sessionId: UUID, requestId: UUID, x_internal_token: str | None = Header(default=None)):
-    """Read recent official opportunities and attach bounded evidence to this request."""
+def assistant_opportunities_tool(sessionId: UUID, requestId: UUID, q: str | None = None,
+                                 processId: str | None = None, department: str | None = None,
+                                 onlyVigente: str | None = None,
+                                 x_internal_token: str | None = Header(default=None)):
+    """Read official opportunities (by ID or filtered query) and attach bounded evidence."""
+    from datetime import datetime, timezone
     from processing.agent_evidence import store_evidence
 
     authorize(x_internal_token)
+    clean_pid = processId.strip() if isinstance(processId, str) and processId.strip() else None
     try:
-        result = latest_processes(10)
-        # Retain public source fields but do not send the unbounded raw source row to the model.
-        result["items"] = [{k: v for k, v in row.items() if k != "raw"} for row in result["items"]]
+        if clean_pid:
+            if not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", clean_pid):
+                raise ValueError("El identificador del proceso no es válido")
+            item = process_by_id(clean_pid)
+            result = {
+                "items": [item] if item else [],
+                "retrievedAt": datetime.now(timezone.utc).isoformat(),
+                "source": RESOURCE,
+                "filters": {"id_del_proceso": clean_pid, "$limit": 1},
+                "warning": "Consulta puntual al registro público; verificar pliegos y vigencia.",
+            }
+        else:
+            vigente_flag = str(onlyVigente or "").strip().casefold() in {"1", "true", "si", "sí"}
+            if not (q and q.strip()) and not (department and department.strip()) and not vigente_flag:
+                result = latest_processes(10)
+            else:
+                result = search_processes(
+                    limit=10,
+                    query=q,
+                    department=department,
+                    only_published=True,
+                    only_vigente=vigente_flag,
+                )
+        # Retain public source fields including location/UNSPSC without sending unbounded raw rows.
+        compact_items = []
+        for row in result["items"]:
+            raw = row.get("raw") if isinstance(row.get("raw"), dict) else {}
+            item = {k: v for k, v in row.items() if k != "raw"}
+            item["department"] = raw.get("departamento_entidad")
+            item["city"] = raw.get("ciudad_entidad")
+            item["unspsc"] = raw.get("codigo_principal_de_categoria")
+            compact_items.append(item)
+        result["items"] = compact_items
         store_evidence(_agent_evidence_database(), sessionId, requestId, "oportunidades", result["source"], result)
-    except (SecopError, ValueError) as exc:
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SecopError as exc:
         raise HTTPException(status_code=502, detail="No fue posible consultar oportunidades en SECOP") from exc
     except Exception as exc:
         raise HTTPException(status_code=503, detail="No fue posible registrar la evidencia de oportunidades") from exc
@@ -226,10 +382,11 @@ def assistant_registration_guidance(sessionId: UUID, requestId: UUID, processId:
     from processing.agent_evidence import store_evidence
 
     authorize(x_internal_token)
-    if processId is not None and not re.fullmatch(r"CO1\.REQ\.[0-9]{1,20}", processId, re.I):
+    clean_pid = processId.strip() if isinstance(processId, str) and processId.strip() else None
+    if clean_pid is not None and not re.fullmatch(r"CO1\.REQ\.[0-9]{1,20}", clean_pid, re.I):
         raise HTTPException(status_code=422, detail="El ID del proceso no es válido")
-    intent = ({"type": "prepare_registration", "processId": processId.upper(), "persisted": False,
-               "requiresAuthentication": True, "requiresHumanConfirmation": True} if processId else None)
+    intent = ({"type": "prepare_registration", "processId": clean_pid.upper(), "persisted": False,
+               "requiresAuthentication": True, "requiresHumanConfirmation": True} if clean_pid else None)
     result = {"source": "SECOP Intelligence — procedimiento de aprobación local",
               "action": "Elige el proceso en Oportunidades y abre Propuestas para preparar la revisión.",
               "confirmation": "Autentícate, revisa el contenido y marca la casilla antes de confirmar el registro interno.",
@@ -252,6 +409,100 @@ def assistant_evidence(sessionId: UUID, requestId: UUID, x_internal_token: str |
         return {"evidence": read_evidence(_agent_evidence_database(), sessionId, requestId)}
     except Exception as exc:
         raise HTTPException(status_code=503, detail="No fue posible recuperar la evidencia") from exc
+
+
+@app.get("/v1/asistente/escenarios")
+def assistant_scenarios_tool(
+    sessionId: UUID,
+    requestId: UUID,
+    budget: str = "",
+    direct: str | None = None,
+    indirect: str = "0",
+    contingencyRate: str = "0.05",
+    minMargin: str = "0.10",
+    strategy: str = "equilibrado",
+    cash: str | None = None,
+    risk: str | None = None,
+    priceCompetitiveness: str | None = None,
+    count: int = 10,
+    x_internal_token: str | None = Header(default=None),
+):
+    """Run deterministic financial scenarios for the chat assistant without inventing costs."""
+    from processing.agent_evidence import store_evidence
+    from processing.scenarios import generate_scenarios
+
+    authorize(x_internal_token)
+    clean_budget = budget.strip()
+    clean_direct = direct.strip() if isinstance(direct, str) and direct.strip() else None
+    if not clean_budget or clean_direct is None:
+        result = {
+            "source": "Motor determinista de escenarios SECOP",
+            "needsUserCosts": True,
+            "budgetCop": clean_budget or None,
+            "directCop": clean_direct,
+            "probability": None,
+            "message": "Para simular escenarios necesito el presupuesto oficial y tu costo directo estimado en COP; no invento costos ni probabilidades.",
+        }
+        try:
+            store_evidence(_agent_evidence_database(), sessionId, requestId, "escenarios", result["source"], result)
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail="No fue posible registrar la evidencia del escenario") from exc
+        return result
+
+    clean_cash = cash.strip() if isinstance(cash, str) and cash.strip() else None
+    cash_source = "usuario" if clean_cash is not None else "desconocida"
+    if clean_cash is None:
+        try:
+            snap = company(x_internal_token)
+            if snap.get("cashBalanceCop") not in (None, ""):
+                clean_cash = str(snap["cashBalanceCop"])
+                cash_source = "empresa_sintetica" if snap.get("synthetic") else "empresa"
+        except HTTPException:
+            pass
+
+    clean_indirect = indirect.strip() if isinstance(indirect, str) and indirect.strip() else "0"
+    clean_contingency = contingencyRate.strip() if isinstance(contingencyRate, str) and contingencyRate.strip() else "0.05"
+    clean_margin = minMargin.strip() if isinstance(minMargin, str) and minMargin.strip() else "0.10"
+    clean_strategy = (strategy.strip().lower() if isinstance(strategy, str) and strategy.strip() else "equilibrado")
+    clean_risk = risk.strip() if isinstance(risk, str) and risk.strip() else None
+    price_comp = str(priceCompetitiveness or "").strip().casefold() in {"1", "true", "si", "sí"}
+
+    try:
+        generated = generate_scenarios(
+            clean_direct,
+            clean_indirect,
+            clean_contingency,
+            clean_budget,
+            clean_margin,
+            clean_cash,
+            strategy=clean_strategy,
+            count=max(2, min(int(count), 20)),
+            risk=clean_risk,
+            price_competitiveness=price_comp,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    scenarios_list = generated.get("scenarios") or []
+    result = {
+        "source": "Motor determinista de escenarios SECOP",
+        "needsUserCosts": False,
+        "budgetCop": clean_budget,
+        "strategy": generated.get("strategy", clean_strategy),
+        "ranked": generated.get("ranked", False),
+        "reason": generated.get("reason"),
+        "cashSource": cash_source,
+        "bestScenario": scenarios_list[0] if scenarios_list else None,
+        "scenarios": scenarios_list[:5],
+        "assumptions": generated.get("assumptions", []),
+        "eligibility": "por_verificar",
+        "probability": None,
+    }
+    try:
+        store_evidence(_agent_evidence_database(), sessionId, requestId, "escenarios", result["source"], result)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="No fue posible registrar la evidencia del escenario") from exc
+    return result
 
 
 class ApprovalLoginInput(BaseModel):
@@ -379,6 +630,36 @@ def approval_confirm(payload: ApprovalConfirmInput, x_internal_token: str | None
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=409, detail="La acción venció, fue modificada o ya no es válida") from exc
+
+
+class AssistantApprovalConfirmInput(ApprovalConfirmInput):
+    requestId: UUID
+
+
+@app.post("/v1/asistente/confirmar-registro")
+def assistant_confirm_registration(payload: AssistantApprovalConfirmInput,
+                                   x_internal_token: str | None = Header(default=None)):
+    """Execute only the pre-authorized human-reviewed action; store no authentication data in evidence."""
+    from processing.agent_evidence import store_evidence
+
+    # Validate before invoking the existing transactional backend. A model message cannot provide approval.
+    authorize(x_internal_token)
+    if payload.confirmed is not True:
+        raise HTTPException(status_code=409, detail="La confirmación explícita es obligatoria")
+    result = approval_confirm(payload, x_internal_token)
+    public = {key: result[key] for key in ("ok", "receiptId", "proposalId", "version", "persistedAt")
+              if key in result}
+    if not public.get("receiptId"):
+        raise HTTPException(status_code=502, detail="No se obtuvo un recibo; consulta Registros antes de reintentar")
+    try:
+        store_evidence(_agent_evidence_database(), payload.sessionId, payload.requestId,
+                       "registro_confirmado", "Registro comercial local confirmado",
+                       {**public, "actionId": str(payload.actionId), "idempotencyKey": str(payload.idempotencyKey)})
+    except Exception:
+        # The transaction has already committed. A failed evidence write must never claim it did not.
+        return {**public, "evidenceRecorded": False,
+                "warning": "Registro confirmado; consulta Registros para recuperar el recibo."}
+    return {**public, "evidenceRecorded": True}
 
 
 @app.post("/v1/empresa/sincronizar")
@@ -525,6 +806,23 @@ def document_requirements(payload: RequirementInput, x_internal_token: str | Non
     return identify_candidate_requirements({"pages": [page.model_dump() for page in payload.pages]})
 
 
+class ComplianceMatrixInput(BaseModel):
+    candidates: list[dict] | None = Field(default=None, max_length=100)
+    pages: list[ExtractedPage] | None = Field(default=None, max_length=100)
+
+
+@app.post("/v1/documentos/matriz-cumplimiento")
+def document_compliance_matrix(payload: ComplianceMatrixInput, x_internal_token: str | None = Header(default=None)):
+    authorize(x_internal_token)
+    from processing.documents import identify_candidate_requirements, match_requirements_against_company
+    snapshot = company(x_internal_token)
+    candidates = payload.candidates
+    if candidates is None:
+        pages = [page.model_dump() for page in (payload.pages or [])]
+        candidates = identify_candidate_requirements({"pages": pages}).get("candidates", [])
+    return match_requirements_against_company(candidates, snapshot)
+
+
 class DocumentVersionInput(PdfExtraction):
     processId: str = Field(min_length=1, max_length=128)
 
@@ -558,8 +856,10 @@ def affinity(x_internal_token: str | None = Header(default=None)):
     from processing.alerts import build_alert_candidates
     snapshot = company(x_internal_token)
     try:
-        recent = latest_processes(20)
-        result = rank_opportunities(recent["items"], snapshot["inventory"])
+        company_data = snapshot.get("companyData") or None
+        unspsc_codes = extract_company_unspsc_codes(company_data)
+        recent = search_processes(limit=50, unspsc_codes=unspsc_codes) if unspsc_codes else latest_processes(20)
+        result = rank_opportunities(recent["items"], snapshot["inventory"], company_data=company_data)
         attach_company_assessments(result, snapshot)
         threshold = float(os.environ.get("AFFINITY_THRESHOLD", "70")) / 100
         result["alerts"] = build_alert_candidates(result, snapshot, recent, threshold)
@@ -595,7 +895,8 @@ def analyze_affinity(payload: AffinityInput, x_internal_token: str | None = Head
         company_snapshot = {"inventory": payload.inventory, "companyData": payload.companyData,
                             "synthetic": payload.synthetic, "sha256": payload.companySha256,
                             "mappingHash": payload.companyMappingHash, "cashBalanceCop": payload.cashBalanceCop}
-        return attach_company_assessments(rank_opportunities(recent["items"], payload.inventory), company_snapshot)
+        ranked = rank_opportunities(recent["items"], payload.inventory, company_data=payload.companyData)
+        return attach_company_assessments(ranked, company_snapshot)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
 
