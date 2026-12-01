@@ -68,7 +68,7 @@
       "id": "unauthorized",
       "name": "Rechazar acceso",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         600,
         350
@@ -150,7 +150,7 @@
       "id": "company-error",
       "name": "Responder error empresa",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         1000,
         350
@@ -237,7 +237,7 @@
       "id": "secop-error",
       "name": "Responder error SECOP",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         1400,
         350
@@ -336,7 +336,7 @@
       "id": "analysis-error",
       "name": "Responder error análisis",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         2000,
         350
@@ -399,7 +399,7 @@
       "id": "with-matches",
       "name": "Responder coincidencias",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         2860,
         -220
@@ -416,7 +416,7 @@
       "id": "without-matches",
       "name": "Responder sin coincidencias",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         2400,
         120
@@ -502,7 +502,7 @@
       "id": "candidate-error",
       "name": "Responder error alertas",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         2860,
         20
@@ -582,7 +582,7 @@
       "id": "oportunidades-reject",
       "name": "Oportunidades · Rechazar acceso",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         600,
         1600
@@ -677,7 +677,7 @@
       "id": "oportunidades-error",
       "name": "Oportunidades · Responder error SECOP",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         1000,
         1550
@@ -707,7 +707,7 @@
       "id": "oportunidades-response",
       "name": "Oportunidades · Responder oportunidades",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         1200,
         1200
@@ -803,7 +803,7 @@
       "id": "borrador-unauthorized",
       "name": "Borrador · Rechazar acceso",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         600,
         2550
@@ -885,7 +885,7 @@
       "id": "borrador-company-error",
       "name": "Borrador · Responder error empresa",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         1000,
         2550
@@ -976,7 +976,7 @@
       "id": "borrador-secop-error",
       "name": "Borrador · Responder error SECOP",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         1400,
         2550
@@ -1062,7 +1062,7 @@
       "id": "borrador-analysis-error",
       "name": "Borrador · Responder error análisis",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         2000,
         2550
@@ -1125,7 +1125,7 @@
       "id": "borrador-missing",
       "name": "Borrador · Proceso no disponible",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         1800,
         2550
@@ -1142,7 +1142,7 @@
       "id": "borrador-done",
       "name": "Borrador · Responder borrador",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         2400,
         2200
@@ -1254,7 +1254,7 @@
       "id": "narrative-draft-49",
       "name": "Borrador · Responder narrativa bloqueada",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         2320,
         1280
@@ -1327,7 +1327,7 @@
       "id": "narrative-draft-49",
       "name": "Borrador · Responder narrativa",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         2780,
         1000

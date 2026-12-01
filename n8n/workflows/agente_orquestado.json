@@ -228,7 +228,7 @@
       "id": "responder",
       "name": "Responder",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         1750,
         -140
@@ -243,7 +243,7 @@
       "id": "rechazar",
       "name": "Rechazar",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         650,
         160
@@ -260,7 +260,7 @@
       "id": "agent-error",
       "name": "Servicio del agente no disponible",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         1100,
         320
@@ -547,7 +547,7 @@
       "id": "historial-rechazar",
       "name": "Historial · Rechazar",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         650,
         740
@@ -583,7 +583,7 @@
       "id": "historial-error",
       "name": "Historial · Error servicio",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         900,
         740
@@ -613,7 +613,7 @@
       "id": "historial-responder",
       "name": "Historial · Responder",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         1120,
         520

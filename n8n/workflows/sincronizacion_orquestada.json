@@ -88,7 +88,7 @@
       "id": "reject",
       "name": "Rechazar acceso",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         600,
         500
@@ -480,7 +480,7 @@
       "id": "respond",
       "name": "Responder resultado",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         2800,
         -100
@@ -554,7 +554,7 @@
       "id": "error-response",
       "name": "Responder error de sincronización",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         2200,
         520

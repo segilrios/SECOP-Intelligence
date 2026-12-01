@@ -300,3 +300,13 @@ def test_document_and_agent_workflows_expose_compliance_matrix_and_scenarios():
     assert agent_wf["connections"]["Simular_escenarios"]["ai_tool"][0][0]["node"] == "Agente"
 
 
+def test_respond_to_webhook_nodes_use_supported_type_version():
+    for path in sorted(ROOT.glob("*.json")):
+        workflow = json.loads(path.read_text(encoding="utf-8"))
+        for node in workflow.get("nodes", []):
+            if node.get("type") == "n8n-nodes-base.respondToWebhook":
+                assert node.get("typeVersion") in (1, 1.1, 1.2), (
+                    f"{path.name} -> {node.get('name')} uses unsupported typeVersion {node.get('typeVersion')}"
+                )
+
+

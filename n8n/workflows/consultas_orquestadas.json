@@ -60,7 +60,7 @@
       "id": "empresa-response",
       "name": "Empresa · Responder",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         480,
         0
@@ -141,7 +141,7 @@
       "id": "alertas-response",
       "name": "Alertas · Responder",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         480,
         420
@@ -222,7 +222,7 @@
       "id": "caja-response",
       "name": "Caja · Responder",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         480,
         840
@@ -307,7 +307,7 @@
       "id": "escenario-response",
       "name": "Escenario · Responder",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         480,
         1260

@@ -68,7 +68,7 @@
       "id": "reject",
       "name": "Rechazar acceso",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         600,
         500
@@ -118,7 +118,7 @@
       "id": "invalid",
       "name": "Rechazar documento",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         800,
         350
@@ -204,7 +204,7 @@
       "id": "version-error",
       "name": "Error de registro",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         1200,
         350
@@ -221,7 +221,7 @@
       "id": "response",
       "name": "Responder versión",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         1800,
         -220

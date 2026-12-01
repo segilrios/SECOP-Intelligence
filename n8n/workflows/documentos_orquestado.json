@@ -68,7 +68,7 @@
       "id": "reject",
       "name": "Rechazar acceso",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         600,
         500
@@ -118,7 +118,7 @@
       "id": "invalid",
       "name": "Rechazar documento",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         800,
         350
@@ -204,7 +204,7 @@
       "id": "extract-error",
       "name": "Error de extracción",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         1200,
         350
@@ -323,7 +323,7 @@
       "id": "req-error",
       "name": "Error de requisitos",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         1800,
         160
@@ -425,7 +425,7 @@
       "id": "response",
       "name": "Responder análisis",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         2200,
         -160
@@ -442,7 +442,7 @@
       "id": "empty",
       "name": "Responder sin texto",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         1400,
         120

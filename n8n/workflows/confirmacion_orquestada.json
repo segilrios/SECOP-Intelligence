@@ -68,7 +68,7 @@
       "id": "ingreso-rechazar",
       "name": "Ingreso · Rechazar",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         600,
         180
@@ -121,7 +121,7 @@
       "id": "ingreso-respuesta",
       "name": "Ingreso · Responder",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         800,
         0
@@ -201,7 +201,7 @@
       "id": "preparar-rechazar",
       "name": "Preparar · Rechazar",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         600,
         680
@@ -254,7 +254,7 @@
       "id": "preparar-respuesta",
       "name": "Preparar · Responder",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         2620,
         500
@@ -334,7 +334,7 @@
       "id": "confirmar-rechazar",
       "name": "Confirmar · Rechazar",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         600,
         1180
@@ -387,7 +387,7 @@
       "id": "confirmar-respuesta",
       "name": "Confirmar · Responder",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         800,
         1000
@@ -490,7 +490,7 @@
       "id": "prep-sesión-rechazada",
       "name": "Preparar · Sesión rechazada",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         1020,
         800
@@ -610,7 +610,7 @@
       "id": "prep-proceso-no-disponible",
       "name": "Preparar · Proceso no disponible",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         1620,
         1000
@@ -697,7 +697,7 @@
       "id": "prep-error-al-importar",
       "name": "Preparar · Error al importar",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         2020,
         1000
@@ -817,7 +817,7 @@
       "id": "prep-secop-error",
       "name": "Preparar · SECOP no disponible",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         1570,
         1130
@@ -897,7 +897,7 @@
       "id": "registros-rechazar",
       "name": "Registros · Rechazar",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         600,
         1680
@@ -950,7 +950,7 @@
       "id": "registros-respuesta",
       "name": "Registros · Responder",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         800,
         1500
@@ -1030,7 +1030,7 @@
       "id": "salir-rechazar",
       "name": "Salir · Rechazar",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         600,
         2180
@@ -1083,7 +1083,7 @@
       "id": "salir-respuesta",
       "name": "Salir · Responder",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         800,
         2000

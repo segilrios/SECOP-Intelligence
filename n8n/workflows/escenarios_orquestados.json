@@ -68,7 +68,7 @@
       "id": "reject",
       "name": "Rechazar acceso",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         600,
         500
@@ -118,7 +118,7 @@
       "id": "bad",
       "name": "Rechazar solicitud",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         800,
         400
@@ -204,7 +204,7 @@
       "id": "preview-error",
       "name": "Responder error cálculo",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         1200,
         350
@@ -290,7 +290,7 @@
       "id": "generate-error",
       "name": "Responder error escenarios",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         1600,
         350
@@ -340,7 +340,7 @@
       "id": "yes",
       "name": "Responder escenarios",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         1800,
         -120
@@ -357,7 +357,7 @@
       "id": "no",
       "name": "Responder restricciones",
       "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "typeVersion": 1.2,
       "position": [
         1800,
         120
