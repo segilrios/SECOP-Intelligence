@@ -642,3 +642,136 @@ def test_ui_renders_pliego_compliance_matrix_and_addendum_warning(monkeypatch):
     assert any("Cruce automático Pliegos cargados ↔ Empresa" in s.value for s in app.subheader)
     assert any(b.label == "Regenerar propuesta con nuevo pliego/adenda" for b in app.button)
     assert not app.exception
+
+
+def test_propuestas_scenario_renders_margin_metrics_and_persists_state(monkeypatch):
+    calls = []
+
+    class Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {
+                "costCop": "1155000",
+                "contingencyCop": "55000",
+                "priceCop": "1400000",
+                "profitCop": "245000",
+                "margin": "0.175",
+                "financialFeasible": False,
+                "reasons": ["Liquidez no comprobada"],
+            }
+
+    def fake_request(method, url, **kwargs):
+        calls.append((method, url, kwargs.get("json")))
+        return Response()
+
+    monkeypatch.setattr("requests.request", fake_request)
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py")).run()
+    next(btn for btn in app.button if btn.label == "Calcular").click().run()
+    assert any(url.endswith("/escenario") for _, url, _ in calls)
+    assert app.session_state["last_scenario_result"]["margin"] == "0.175"
+    margin_metric = next(m for m in app.metric if m.label == "Margen de la propuesta")
+    assert margin_metric.value == "17.5%"
+    assert "+7.5 pp vs. mín." in (margin_metric.delta or "")
+    assert not app.exception
+
+
+def test_propuestas_compare_scenarios_renders_spanish_table_and_metrics(monkeypatch):
+    calls = []
+
+    class Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {
+                "strategy": "equilibrado",
+                "ranked": True,
+                "reason": None,
+                "assumptions": ["Comparación discreta de precios"],
+                "scenarios": [
+                    {
+                        "priceCop": "1500000",
+                        "costCop": "1155000",
+                        "profitCop": "345000",
+                        "margin": "0.23",
+                        "financialFeasible": True,
+                        "rankingScore": "0.75",
+                    },
+                    {
+                        "priceCop": "1300000",
+                        "costCop": "1155000",
+                        "profitCop": "145000",
+                        "margin": "0.1115",
+                        "financialFeasible": True,
+                        "rankingScore": "0.52",
+                    },
+                ],
+            }
+
+    def fake_request(method, url, **kwargs):
+        calls.append((method, url, kwargs.get("json")))
+        return Response()
+
+    monkeypatch.setattr("requests.request", fake_request)
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py")).run()
+    next(btn for btn in app.button if btn.label == "Comparar escenarios").click().run()
+    assert any(url.endswith("/escenarios-orquestados") for _, url, _ in calls)
+    assert len(app.session_state["last_scenarios_comparison"]["data"]["scenarios"]) == 2
+    comp_df = next(df.value for df in app.dataframe if "Margen (%)" in df.value.columns)
+    assert list(comp_df["Estado"]) == ["Factible", "Mejor estrategia"]
+    assert not app.exception
+
+
+def test_propuestas_scales_simulator_costs_to_active_project_and_formats_comparables(monkeypatch):
+    monkeypatch.setattr("requests.request", lambda *args, **kwargs: None)
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "app.py")).run()
+    app.session_state["draft"] = {
+        "draftId": "d-real-scale",
+        "processId": "CO1.REQ.125M",
+        "title": "Modernización tecnológica",
+        "entity": "Entidad Demo",
+        "budgetCop": "125538258",
+        "vigency": "vigente",
+        "companyAssessment": {"dimensions": {
+            "finances": {"liquidityCopRange": {"min": "50000000", "max": "180000000"}}
+        }},
+        "proposalSections": [],
+        "historicalComparables": {
+            "status": "ok",
+            "contracts": {
+                "topAwardedSuppliers": {
+                    "source": "https://www.datos.gov.co/resource/jbjy-vk9h.json",
+                    "period": {"startInclusive": "2023-12-01", "endExclusive": "2026-12-01"},
+                    "aggregateRows": [
+                        {"supplierName": "INMOTICA S.A.S.", "contractCount": 5, "medianCop": "96053279", "totalCop": "681253279"}
+                    ],
+                },
+                "monthlyAwards": {
+                    "source": "https://www.datos.gov.co/resource/jbjy-vk9h.json",
+                    "period": {"startInclusive": "2023-12-01", "endExclusive": "2026-12-01"},
+                    "aggregateRows": [
+                        {"month": "2026-01-01", "contractCount": 32, "medianCop": "50000000", "totalCop": "1600000000"}
+                    ],
+                },
+            },
+        },
+        "evidence": {},
+    }
+    app.run()
+    assert app.session_state["sim_price"] == 125538258
+    assert app.session_state["sim_direct"] == 90387546
+    assert app.session_state["sim_indirect"] == 12553826
+    assert app.session_state["sim_comp_direct"] == 90387546
+    assert app.session_state["sim_budget"] == 125538258
+    assert app.session_state["sim_cash"] == 180000000
+    assert app.session_state["sim_cash_known"] is True
+
+    suppliers_df = next(df.value for df in app.dataframe if "Proveedor adjudicado" in df.value.columns)
+    assert list(suppliers_df["Contratos ganados"]) == [5]
+    assert list(suppliers_df["Valor mediano por contrato (COP)"]) == ["$96.053.279 COP"]
+    monthly_df = next(df.value for df in app.dataframe if "Mes (AAAA-MM)" in df.value.columns)
+    assert list(monthly_df["Mes (AAAA-MM)"]) == ["2026-01"]
+    assert list(monthly_df["Contratos firmados"]) == [32]
+    assert not app.exception

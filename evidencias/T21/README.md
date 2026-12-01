@@ -59,3 +59,14 @@ Después de importar en cualquiera de los dos navegadores, abrir `https://localh
 ## Límite
 
 La CA ya está extraída y el certificado valida TLS cuando se proporciona explícitamente; `certutil` no está instalado en el sistema y no se modificó el almacén global ni los perfiles del navegador automáticamente, por lo que queda pendiente la importación manual en Chrome o Firefox por parte del usuario. La restauración probó la base `secop`; no fue una restauración completa del volumen n8n ni de credenciales cifradas.
+
+## Auditoría final de salud y sincronización — 2026-12-01
+
+- **Auditoría de los 9 workflows activos en n8n**: comparación nodo a nodo entre PostgreSQL (`n8n.workflow_entity`) y `n8n/workflows/*.json`; se detectó y reparó el desfase residual de `vUB761mlvy31FoFk` (`confirmacion_orquestada.json`), logrando alineación completa (`0` diferencias en los 9 workflows activos) y reinicio limpio con HTTP `200`.
+- **Contenedores y conectividad**: `postgres` (`healthy`), `processing`, `n8n`, `streamlit` y `proxy` arriba; `curl --cacert data/security/caddy-local-root.crt -sI https://localhost:8443` → `HTTP/2 200`; `curl -sI http://127.0.0.1:5679` → `HTTP/1.1 200 OK`.
+- **Validaciones automatizadas y estructurales**:
+  - `.venv/bin/python -m pytest -q` → **181 passed, 2 warnings**.
+  - `python3 -m py_compile app/app.py processing/*.py` → pasó sin errores.
+  - `python3 scripts/validar_paquete.py` → `OK: estructura, JSON, 32 criterios, 23 tareas, 6 prompts y skills`.
+  - `docker compose config --quiet` → exit code `0`.
+  - Integridad de fuentes locales verificada sin cambios de SHA-256 (`empresa.csv` `bca78bc85c91...`, `BD_Contratista_SECOP_Masiva.xlsx` `47061beaa85a...`).

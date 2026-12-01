@@ -71,3 +71,16 @@ Verificación tras el último build (`processing` + `streamlit`):
 - `.venv/bin/python -m pytest -q` → **169 aprobadas, 1 advertencia de deprecación**.
 - HTML servido en `https://localhost:8443`: `LANG_ES=True`, `META=True`, `GUARD=True`.
 - Auditoría live en Chrome headless CDP (`https://localhost:8443`): prueba simulada de reparenting `<font>` + `removeChild` superada (`{'survived': True}`), generación en vivo de `CO1.REQ.11438852` (`syntheticDemo=true`) completada con `Formato 1` y secciones en pantalla (`window.__secopErrors == []`), recarga preservando `?session=` (`window.__secopErrors == []`) y capturas verificadas en `inicio-desktop.png`, `propuestas-desktop.png` (`1440×1750`) e `inicio-movil.png`.
+
+## Gráficos de margen, escalado al presupuesto y organización de Propuestas — 2026-12-01
+
+1. **Gráficos Altair en el simulador (`processing/dashboard_visualizations.py`, `app/app.py`)**:
+   - `proposal_margin_breakdown` y `render_proposal_margin_charts`: muestran 4 métricas con delta frente al margen mínimo (`pp vs. mín.`) y dos gráficos de barras lado a lado: **Margen de la propuesta vs. mínimo (%)** (con línea punteada de umbral y semántica de cumplimiento) y **Composición del precio ofertado (COP)** (costos directos, indirectos, contingencia y utilidad), además de persistir el último resultado en `st.session_state` entre recargas.
+   - `scenarios_margin_chart_rows` y `render_scenarios_comparison_charts`: gráfico de barras **Margen (%) por nivel de precio comparado** diferenciando `Mejor estrategia`, `Factible` y `Revisar`, junto con tabla en español.
+2. **Escalado automático de costos al proyecto activo (`estimate_project_cost_baseline`)**: al cargar un proceso con presupuesto oficial (por ejemplo `$125.538.258 COP`) o pulsar **«Usar presupuesto y liquidez del proceso activo»**, el simulador y el comparador precargan costos directos (`72%`), indirectos (`10%`), contingencia (`5%`), precio, presupuesto y liquidez proporcionales como base editable con aviso explícito (evitando márgenes distorsionados por montos por defecto pequeños).
+3. **Reorganización de `Propuestas` e histórico de mercado interpretable**:
+   - Barra horizontal de acceso rápido `.secop-subnav` con 5 anclas (`Resumen y Diagnóstico`, `Simulador y Margen`, `Propuesta SECOP II`, `Pliegos PDF`, `Entrega y Registro`), barra superior de descargas rápidas (`DOCX`, `PDF`, `XLSX`, `ZIP`), grillas de 3 columnas en formularios y `Formato 1` colapsable por defecto.
+   - En `render_comparables`, las tablas usan columnas en español (`Proveedor adjudicado`, `Contratos ganados`, `Valor mediano por contrato (COP)`, `Monto total adjudicado (COP)`) y la evolución mensual reemplaza `st.line_chart` por un gráfico Altair con ejes explícitos (**X**: `Mes de firma del contrato (AAAA-MM)` · **Y**: `Cantidad de contratos adjudicados`) y tooltips con montos en COP.
+4. **Verificación**:
+   - Suite completa `.venv/bin/python -m pytest -q` → **181 aprobadas, 2 advertencias** (incluye pruebas en `tests/test_dashboard_visualizations.py` y `tests/test_ui.py`).
+   - Contenedor `streamlit` reconstruido e inspeccionado en Chrome headless (`https://localhost:8443`): `3` gráficos Vega-Lite/Altair renderizados y `0` excepciones DOM.

@@ -31,3 +31,17 @@ El formulario **Registrar para seguimiento** se centralizó en la pestaña `Prop
 Pruebas verificadas:
 - Offline (`tests/test_api.py`, `tests/test_ui.py`, `tests/test_workflows.py`): rechazo `409` si `confirmed=false`, rechazo `401` sin token interno, ausencia de tokens en evidencia, bloqueo de botón sin checkbox en UI, y verificación de ausencia de `$fromAI` y `saveDataSuccessExecution: "none"` en `agente_orquestado.json`.
 - Live (`POST /webhook/v1/chat-control` el 2026-11-30): texto libre `"Confirmo el registro..."` no escribió en `secop.approved_proposal` (`0` filas); envío con `approval` con `sessionToken` no autenticado disparó `Registrar_confirmado` y fue rechazado (`http_409`), manteniendo `0` filas y `registrationReceipt=None`. Queda pendiente ensayar en vivo el paso final autenticado con la contraseña local del aprobador.
+
+## Ensayo integrado en vivo con aprobador local — 2026-12-01
+
+1. Durante la auditoría de los 9 workflows activos en la base de n8n se detectó que `vUB761mlvy31FoFk` (`SECOP revisión y aprobación local`) conservaba 16 nodos con parámetros vacíos respecto a `n8n/workflows/confirmacion_orquestada.json`; se sincronizó el JSON versionado hacia PostgreSQL (`UPDATE 1`) y se reinició `n8n`.
+2. Flujo completo ejecutado en vivo contra `http://n8n:5678/webhook/v1/*` sobre el proceso sintético aislado `CO1.REQ.99990001` utilizando la contraseña configurada del aprobador local (sin imprimir secretos en consola):
+   - Conteo inicial `secop.approved_proposal`: `0`.
+   - `POST /webhook/v1/aprobacion-login` → HTTP `200`, `token_issued: true`.
+   - `POST /webhook/v1/aprobacion-preparar` → HTTP `200` (`count_after_prepare: 0`).
+   - `POST /webhook/v1/chat-control` con `confirmed=false` → HTTP `422`, `count_after_unconfirmed: 0`.
+   - `POST /webhook/v1/chat-control` desde sesión distinta (`sid_b`) → rechazo transaccional, `count_after_foreign: 0`.
+   - `POST /webhook/v1/chat-control` con `sessionId=sid_a` y `approval` completo (`confirmed=true`) invocando `Registrar_confirmado` → HTTP `200`, `receipt_verified: true`, `count_after_confirm: 1`.
+   - Replay idempotente con el mismo `idempotencyKey` → mismo `receiptId` y `count_after_replay: 1`.
+   - `POST /webhook/v1/aprobacion-registros` → listó el registro confirmado; `POST /webhook/v1/aprobacion-salir` revocó la sesión y la consulta posterior con el token revocado respondió HTTP `401`.
+3. Al finalizar se eliminaron únicamente las filas temporales del ensayo `CO1.REQ.99990001` y `secop.approved_proposal` volvió a `0` filas. Limitación declarada: modelo de aprobador local único (no multiusuario).

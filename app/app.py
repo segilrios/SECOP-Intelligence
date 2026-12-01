@@ -8,12 +8,20 @@ import re
 from urllib.parse import urlencode
 from uuid import uuid4
 
+import altair as alt
 import pandas as pd
 import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-from processing.dashboard_visualizations import chart_from_evidence
+from processing.dashboard_visualizations import (
+    chart_from_evidence,
+    estimate_project_cost_baseline,
+    format_comparables_monthly_rows,
+    format_comparables_suppliers_rows,
+    proposal_margin_breakdown,
+    scenarios_margin_chart_rows,
+)
 from processing.documents import (
     build_secop_checklist_rows,
     build_secop_presentation_letter,
@@ -202,6 +210,75 @@ html, body, [class*="css"] {
     border-radius: 10px;
     font-weight: 600;
     transition: background-color 160ms ease, border-color 160ms ease;
+}
+.secop-subnav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 12px;
+    padding: 0.45rem 0.65rem;
+    margin: 0.35rem 0 1rem 0;
+}
+.secop-subnav-label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #475569;
+    margin-right: 0.25rem;
+}
+.secop-subnav a {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.32rem 0.75rem;
+    border-radius: 999px;
+    border: 1px solid #E2E8F0;
+    background: #F8FAFC;
+    color: #1E293B;
+    font-size: 0.82rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.secop-subnav a:hover {
+    background: #EFF6FF;
+    border-color: #93C5FD;
+    color: #0F4C81;
+}
+.secop-subnav a:focus-visible {
+    outline: 2px solid #0F4C81;
+    outline-offset: 2px;
+}
+.secop-anchor {
+    display: block;
+    scroll-margin-top: 1.25rem;
+    height: 1px;
+}
+.secop-module-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin: 0.9rem 0 0.45rem 0;
+    padding-bottom: 0.35rem;
+    border-bottom: 1px solid #E2E8F0;
+}
+.secop-module-title {
+    font-size: 1.12rem;
+    font-weight: 700;
+    color: #0F172A;
+    letter-spacing: -0.01em;
+}
+.secop-module-tag {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #0F4C81;
+    background: #EFF6FF;
+    border: 1px solid #BFDBFE;
+    border-radius: 999px;
+    padding: 0.18rem 0.65rem;
 }
 @media (max-width: 768px) {
     .secop-header { flex-direction: column; align-items: flex-start; }
@@ -429,6 +506,47 @@ def clear_draft():
     st.session_state.pop("registration", None)
     st.session_state.pop("registration_key", None)
     st.session_state.pop("registration_receipt", None)
+    st.session_state.pop("last_scenario_result", None)
+    st.session_state.pop("last_scenario_inputs", None)
+    st.session_state.pop("last_scenarios_comparison", None)
+    st.session_state.pop("sim_synced_process_id", None)
+    st.session_state.pop("sim_using_baseline_estimate", None)
+
+
+def _apply_active_project_to_simulator(offer) -> dict | None:
+    """Scale simulator cost, price, budget, and liquidity fields to the active process."""
+    if not isinstance(offer, dict):
+        return None
+    baseline = estimate_project_cost_baseline(offer.get("budgetCop"))
+    if not baseline:
+        return None
+    st.session_state["sim_direct"] = baseline["directCop"]
+    st.session_state["sim_indirect"] = baseline["indirectCop"]
+    st.session_state["sim_contingency"] = baseline["contingencyRate"]
+    st.session_state["sim_price"] = baseline["priceCop"]
+    st.session_state["sim_comp_direct"] = baseline["directCop"]
+    st.session_state["sim_comp_indirect"] = baseline["indirectCop"]
+    st.session_state["sim_comp_contingency"] = baseline["contingencyRate"]
+    st.session_state["sim_budget"] = baseline["budgetCop"]
+
+    liq_max_num = _to_number(
+        (((offer.get("companyAssessment") or {}).get("dimensions") or {}).get("finances") or {})
+        .get("liquidityCopRange", {})
+        .get("max")
+    )
+    if liq_max_num is not None and liq_max_num >= 0:
+        liq_int = int(round(liq_max_num))
+        st.session_state["sim_cash"] = liq_int
+        st.session_state["sim_cash_known"] = True
+        st.session_state["sim_comp_cash"] = liq_int
+        st.session_state["sim_comp_cash_known"] = True
+
+    st.session_state["sim_synced_process_id"] = str(offer.get("processId") or offer.get("draftId") or "__active__")
+    st.session_state["sim_using_baseline_estimate"] = True
+    st.session_state.pop("last_scenario_result", None)
+    st.session_state.pop("last_scenario_inputs", None)
+    st.session_state.pop("last_scenarios_comparison", None)
+    return baseline
 
 
 def render_compliance_matrix(matrix, title="Matriz de cumplimiento Pliego ↔ Empresa"):
@@ -561,20 +679,68 @@ def render_comparables(draft):
     suppliers = contracts.get("topAwardedSuppliers", {})
     monthly = contracts.get("monthlyAwards", {})
     with st.expander("Adjudicatarios anteriores y evolución mensual", expanded=False):
-        st.caption("Resumen SECOP agrupado por código UNSPSC y tipo de contrato. Es histórico descriptivo; no es recomendación ni predicción.")
+        st.caption("Resumen histórico de SECOP filtrado por código UNSPSC y tipo de contrato. Es descriptivo de mercado; no es recomendación ni probabilidad de adjudicación.")
         supplier_period = suppliers.get("period", {})
-        st.write("Top adjudicatarios · período:", supplier_period.get("startInclusive"), "a", supplier_period.get("endExclusive"))
-        st.caption("Fuente: " + str(suppliers.get("source") or "No informada"))
-        if suppliers.get("aggregateRows"):
-            st.dataframe(suppliers["aggregateRows"], hide_index=True, use_container_width=True)
+        st.markdown(f"**Top adjudicatarios anteriores** · período {supplier_period.get('startInclusive')} a {supplier_period.get('endExclusive')}")
+        st.caption(
+            "Cada fila muestra un proveedor que ya ganó contratos en esta categoría, cuántos contratos obtuvo, el valor mediano por contrato y el acumulado total adjudicado (COP). "
+            f"Fuente: {suppliers.get('source') or 'No informada'}"
+        )
+        supplier_rows = format_comparables_suppliers_rows(suppliers.get("aggregateRows"))
+        if supplier_rows:
+            st.dataframe(supplier_rows, hide_index=True, use_container_width=True)
         else:
             st.info("No hay adjudicatarios agregados para esta cohorte.")
+
         monthly_period = monthly.get("period", {})
-        st.write("Serie mensual por fecha de firma · período:", monthly_period.get("startInclusive"), "a", monthly_period.get("endExclusive"))
-        st.caption("Fuente: " + str(monthly.get("source") or "No informada"))
-        if monthly.get("aggregateRows"):
-            st.line_chart({row["month"]: row["contractCount"] for row in monthly["aggregateRows"]})
-            st.dataframe(monthly["aggregateRows"], hide_index=True, use_container_width=True)
+        st.markdown(f"**Evolución mensual de contratos firmados** · período {monthly_period.get('startInclusive')} a {monthly_period.get('endExclusive')}")
+        st.caption(
+            "Eje horizontal (X): mes de firma del contrato (AAAA-MM) · Eje vertical (Y): cantidad de contratos adjudicados en ese mes. "
+            f"Pasa el cursor sobre cada punto para ver el valor mediano y el monto total mensual. Fuente: {monthly.get('source') or 'No informada'}"
+        )
+        monthly_rows = format_comparables_monthly_rows(monthly.get("aggregateRows"))
+        if monthly_rows:
+            monthly_df = pd.DataFrame(monthly_rows)
+            base = alt.Chart(monthly_df).encode(
+                x=alt.X(
+                    "Mes:N",
+                    title="Mes de firma del contrato (AAAA-MM)",
+                    sort=alt.SortField("Periodo", order="ascending"),
+                    axis=alt.Axis(labelAngle=-40, labelLimit=120),
+                ),
+                y=alt.Y(
+                    "Contratos firmados:Q",
+                    title="Cantidad de contratos adjudicados",
+                    scale=alt.Scale(zero=True, nice=True),
+                    axis=alt.Axis(tickMinStep=1, format="d"),
+                ),
+                tooltip=[
+                    alt.Tooltip("Mes:N", title="Mes (AAAA-MM)"),
+                    alt.Tooltip("Contratos firmados:Q", title="Contratos firmados"),
+                    alt.Tooltip("Valor mediano:N", title="Valor mediano / contrato"),
+                    alt.Tooltip("Monto total mensual:N", title="Monto total mensual"),
+                ],
+            )
+            area = base.mark_area(color="#DBEAFE", opacity=0.45)
+            line = base.mark_line(color="#0F4C81", strokeWidth=2.4)
+            points = base.mark_circle(color="#0D9488", size=58)
+            st.altair_chart(
+                alt.layer(area, line, points).properties(
+                    height=280,
+                    title="Contratos adjudicados por mes en esta categoría UNSPSC",
+                ),
+                use_container_width=True,
+            )
+            display_monthly = [
+                {
+                    "Mes (AAAA-MM)": r["Mes"],
+                    "Contratos firmados": r["Contratos firmados"],
+                    "Valor mediano por contrato (COP)": r["Valor mediano"],
+                    "Monto total mensual (COP)": r["Monto total mensual"],
+                }
+                for r in monthly_rows
+            ]
+            st.dataframe(display_monthly, hide_index=True, use_container_width=True)
         else:
             st.info("No hay contratos con fecha de firma en el período.")
 
@@ -643,8 +809,225 @@ def _escape_md_dollars(text: str) -> str:
     return re.sub(r"(?<!\\)\$", r"\\$", str(text))
 
 
+def _render_module_header(title: str, tag: str | None = None, anchor_id: str | None = None):
+    """Render an anchored section divider with optional status badge."""
+    anchor_html = f'<span id="{html.escape(anchor_id)}" class="secop-anchor"></span>' if anchor_id else ""
+    tag_html = f'<span class="secop-module-tag">{html.escape(tag)}</span>' if tag else ""
+    st.markdown(
+        f'{anchor_html}'
+        f'<div class="secop-module-header">'
+        f'  <span class="secop-module-title">{html.escape(title)}</span>'
+        f'  {tag_html}'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
+
+
+def render_proposal_margin_charts(result, *, min_margin=None, direct=None, indirect=None, offer=None):
+    """Render KPI metrics and Altair bar charts for the evaluated proposal margin."""
+    budget_cop = offer.get("budgetCop") if isinstance(offer, dict) else None
+    process_id = offer.get("processId") if isinstance(offer, dict) else None
+    breakdown = proposal_margin_breakdown(
+        result,
+        min_margin=min_margin,
+        direct=direct,
+        indirect=indirect,
+        budget_cop=budget_cop,
+        process_id=process_id,
+    )
+    if not breakdown:
+        st.json(result)
+        return
+
+    kpis = st.columns(4)
+    kpis[0].metric("Precio ofertado", format_cop(breakdown["priceCop"]))
+    kpis[1].metric("Costo total supuesto", format_cop(breakdown["costCop"]))
+    kpis[2].metric("Utilidad estimada", format_cop(breakdown["profitCop"]))
+    delta_label = (
+        f"{breakdown['marginDeltaPp']:+.1f} pp vs. mín."
+        if breakdown["marginDeltaPp"] is not None
+        else None
+    )
+    kpis[3].metric(
+        "Margen de la propuesta",
+        f"{breakdown['marginPct']:.1f}%",
+        delta=delta_label,
+        delta_color="normal" if breakdown["meetsMinMargin"] else "inverse",
+    )
+
+    if breakdown["financialFeasible"]:
+        st.success(
+            f"Margen ({breakdown['marginPct']:.1f}%) y caja cumplen los supuestos declarados."
+            + (
+                f" El precio representa {breakdown['budgetUtilizationPct']:.1f}% del presupuesto oficial."
+                if breakdown["budgetUtilizationPct"] is not None
+                else ""
+            )
+        )
+    else:
+        reasons_txt = " · ".join(breakdown["reasons"]) if breakdown["reasons"] else "Requiere verificación financiera"
+        st.warning(f"Observaciones del escenario: {reasons_txt}.")
+
+    left_chart, right_chart = st.columns(2)
+    with left_chart:
+        margin_df = pd.DataFrame(breakdown["marginComparisonRows"])
+        margin_df["Etiqueta"] = margin_df["Porcentaje"].map(lambda v: f"{v:.1f}%")
+        base_margin = alt.Chart(margin_df).encode(
+            x=alt.X("Indicador:N", title=None, sort=None, axis=alt.Axis(labelAngle=0, labelLimit=220)),
+            y=alt.Y(
+                "Porcentaje:Q",
+                title="Margen (%)",
+                scale=alt.Scale(zero=True, nice=True, padding=10),
+            ),
+            tooltip=[
+                alt.Tooltip("Indicador:N"),
+                alt.Tooltip("Porcentaje:Q", title="Margen (%)", format=".2f"),
+                alt.Tooltip("Estado:N"),
+            ],
+        )
+        margin_bars = base_margin.mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6, size=56).encode(
+            color=alt.Color(
+                "Estado:N",
+                scale=alt.Scale(
+                    domain=["Cumple", "Bajo mínimo", "Referencia"],
+                    range=["#0D9488", "#DC2626", "#94A3B8"],
+                ),
+                legend=alt.Legend(orient="bottom", title=None),
+            )
+        )
+        margin_labels = base_margin.mark_text(dy=-8, fontWeight=700, color="#0F172A").encode(text="Etiqueta:N")
+        margin_layers = [margin_bars, margin_labels]
+        if breakdown["minMarginPct"] is not None:
+            margin_layers.append(
+                alt.Chart(pd.DataFrame([{"umbral": breakdown["minMarginPct"]}]))
+                .mark_rule(color="#D97706", strokeDash=[5, 4], strokeWidth=2)
+                .encode(y="umbral:Q")
+            )
+        st.altair_chart(
+            alt.layer(*margin_layers).properties(height=255, title="Margen de la propuesta vs. mínimo (%)"),
+            use_container_width=True,
+        )
+
+    with right_chart:
+        cost_df = pd.DataFrame(breakdown["costBreakdownRows"])
+        profit_color = "#0D9488" if breakdown["profitCop"] >= 0 else "#DC2626"
+        cost_base = alt.Chart(cost_df).encode(
+            y=alt.Y("Concepto:N", title=None, sort=None, axis=alt.Axis(labelLimit=160)),
+            x=alt.X("Monto COP:Q", title="Valor (COP)", scale=alt.Scale(zero=True, nice=True)),
+            tooltip=[
+                alt.Tooltip("Concepto:N"),
+                alt.Tooltip("Monto COP:Q", title="Valor COP", format=",.0f"),
+                alt.Tooltip("Porcentaje precio:Q", title="% del precio", format=".1f"),
+            ],
+        )
+        cost_bars = cost_base.mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, size=28).encode(
+            color=alt.Color(
+                "Concepto:N",
+                scale=alt.Scale(
+                    domain=["Costos directos", "Costos indirectos", "Costo base", "Contingencia", "Utilidad (Margen)"],
+                    range=["#0F4C81", "#64748B", "#0F4C81", "#D97706", profit_color],
+                ),
+                legend=None,
+            )
+        )
+        st.altair_chart(
+            cost_bars.properties(height=255, title="Composición del precio ofertado (COP)"),
+            use_container_width=True,
+        )
+
+    act_col, json_col = st.columns([1.2, 2])
+    with act_col:
+        st.download_button(
+            "Descargar escenario interno XLSX",
+            render_internal_scenario_xlsx(result),
+            file_name="escenario_interno.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            key="sim_download_xlsx",
+        )
+    with json_col:
+        with st.expander("Ver detalle técnico del cálculo (JSON)", expanded=False):
+            st.json(result)
+
+
+def render_scenarios_comparison_charts(data, *, min_margin=None):
+    """Render ranked strategy highlights, Altair bar chart of scenario margins, and table."""
+    if not isinstance(data, dict):
+        return
+    if data.get("reason"):
+        st.warning(data["reason"])
+    scenarios = data.get("scenarios", [])
+    if scenarios:
+        st.subheader("Resultados de la comparación")
+        if data.get("ranked"):
+            best = scenarios[0]
+            st.success("Mejor posición según los pesos de esta estrategia. No representa una probabilidad de adjudicación.")
+            metrics = st.columns(4)
+            metrics[0].metric("Precio", format_cop(best.get("priceCop")))
+            metrics[1].metric("Utilidad", format_cop(best.get("profitCop")))
+            metrics[2].metric("Margen", f"{float(best['margin']):.1%}")
+            metrics[3].metric("Liquidez", "Suficiente" if best.get("financialFeasible") else "Insuficiente")
+        else:
+            st.info("Se muestran escenarios factibles y no factibles; falta evidencia para ordenarlos por competitividad.")
+
+        chart_rows = scenarios_margin_chart_rows(
+            scenarios,
+            min_margin=min_margin,
+            ranked=bool(data.get("ranked")),
+        )
+        if chart_rows:
+            comp_df = pd.DataFrame(chart_rows)
+            comp_base = alt.Chart(comp_df).encode(
+                x=alt.X(
+                    "Precio:N",
+                    title="Precio ofertado (COP)",
+                    sort=alt.SortField("Orden", order="ascending"),
+                    axis=alt.Axis(labelAngle=-28),
+                ),
+                y=alt.Y("Margen (%):Q", title="Margen (%)", scale=alt.Scale(zero=True)),
+                tooltip=[
+                    alt.Tooltip("Precio COP:Q", title="Precio COP", format=",.0f"),
+                    alt.Tooltip("Costo COP:Q", title="Costo COP", format=",.0f"),
+                    alt.Tooltip("Utilidad COP:Q", title="Utilidad COP", format=",.0f"),
+                    alt.Tooltip("Margen (%):Q", title="Margen (%)", format=".2f"),
+                    alt.Tooltip("Liquidez:N"),
+                    alt.Tooltip("Estado:N"),
+                ],
+            )
+            comp_bars = comp_base.mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4).encode(
+                color=alt.Color(
+                    "Estado:N",
+                    scale=alt.Scale(
+                        domain=["Mejor estrategia", "Factible", "Revisar"],
+                        range=["#0F4C81", "#0D9488", "#CBD5E1"],
+                    ),
+                    legend=alt.Legend(orient="top", title=None),
+                )
+            )
+            comp_layers = [comp_bars]
+            min_num = _to_number(min_margin)
+            if min_num is not None and 0 <= min_num < 1:
+                comp_layers.append(
+                    alt.Chart(pd.DataFrame([{"umbral": round(min_num * 100, 2)}]))
+                    .mark_rule(color="#D97706", strokeDash=[5, 4], strokeWidth=2)
+                    .encode(y="umbral:Q")
+                )
+            st.altair_chart(
+                alt.layer(*comp_layers).properties(height=275, title="Margen (%) por nivel de precio comparado"),
+                use_container_width=True,
+            )
+            display_cols = ["Precio COP", "Costo COP", "Utilidad COP", "Margen (%)", "Liquidez", "Estado", "Puntaje"]
+            st.dataframe(comp_df[display_cols], hide_index=True, use_container_width=True)
+        else:
+            st.dataframe(scenarios, hide_index=True, use_container_width=True)
+
+    with st.expander("Cómo se calculan y límites", expanded=False):
+        st.caption("La estrategia pondera margen, posición del precio dentro del rango y riesgo informado. No incorpora pliegos, costos no declarados ni probabilidad de ganar.")
+        for assumption in data.get("assumptions", []):
+            st.write("• " + assumption)
+
+
 def render_proposal_executive_view(offer):
-    """Render an easy-to-scan executive analysis and structured narrative proposal."""
+    """Render an easy-to-scan executive summary, KPIs, exports, and company readiness check."""
     official = offer.get("officialCheck") or {}
     assessment = offer.get("companyAssessment") or {}
     dims = assessment.get("dimensions", {}) if isinstance(assessment, dict) else {}
@@ -688,6 +1071,41 @@ def render_proposal_executive_view(offer):
     kpis[1].metric("Vigencia oficial", vigencia_label(offer.get("vigency") or official.get("status")))
     kpis[2].metric("Capacidad financiera", fin_fit)
     kpis[3].metric("Respaldo técnico", f"{exact_exp} exp. · {people} pers.")
+
+    st.caption("Exportables rápidos del expediente interno (para revisión antes de cargar al portal SECOP II):")
+    dl_cols = st.columns(4)
+    dl_cols[0].download_button(
+        "Descargar contenido editable DOCX",
+        render_partial_draft_docx(offer),
+        file_name="propuesta_para_revisar.docx",
+        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        key="offer_download_docx",
+        use_container_width=True,
+    )
+    dl_cols[1].download_button(
+        "Descargar borrador PDF",
+        render_partial_draft_pdf(offer),
+        file_name="borrador_parcial_interno.pdf",
+        mime="application/pdf",
+        key="offer_download_pdf",
+        use_container_width=True,
+    )
+    dl_cols[2].download_button(
+        "Descargar evaluación XLSX",
+        render_proposal_packet_xlsx(offer),
+        file_name="evaluacion_interna.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        key="offer_download_xlsx",
+        use_container_width=True,
+    )
+    dl_cols[3].download_button(
+        "Descargar expediente ZIP",
+        render_internal_draft_zip(offer),
+        file_name="expediente_interno_preparacion.zip",
+        mime="application/zip",
+        key="offer_download_internal_zip",
+        use_container_width=True,
+    )
 
     diag_left, diag_right = st.columns(2)
     with diag_left:
@@ -735,11 +1153,17 @@ def render_proposal_executive_view(offer):
                 st.info("No se registraron vacíos adicionales; validar pliegos oficiales completos.")
             st.caption("Control de envío: expediente exclusivamente interno; nunca presenta ofertas automáticas en SECOP.")
 
+    if isinstance(offer.get("requirementMatrix"), dict) and offer["requirementMatrix"].get("rows"):
+        render_compliance_matrix(offer["requirementMatrix"], title="Cruce automático Pliegos cargados ↔ Empresa")
+
+
+def render_proposal_secop_sections(offer):
+    """Render SECOP II presentation structure, Formato 1 letter, drafted blocks, and comparables."""
     st.subheader("Estructura oficial de presentación SECOP II")
     st.caption("Mapa de lo que exige Colombia Compra Eficiente: Formato 1, requisitos habilitantes (Bloque A), oferta técnica (Bloque B) y oferta económica (Bloque C).")
     st.dataframe(build_secop_checklist_rows(offer), hide_index=True, use_container_width=True, key="secop_checklist_table")
 
-    with st.expander("Formato 1 · Carta de presentación de la oferta (modelo CCE)", expanded=True):
+    with st.expander("Formato 1 · Carta de presentación de la oferta (modelo CCE)", expanded=False):
         letter = build_secop_presentation_letter(offer)
         st.text(letter)
         st.download_button(
@@ -750,12 +1174,13 @@ def render_proposal_executive_view(offer):
             key="offer_download_letter",
         )
 
-    if isinstance(offer.get("requirementMatrix"), dict) and offer["requirementMatrix"].get("rows"):
-        render_compliance_matrix(offer["requirementMatrix"], title="Cruce automático Pliegos cargados ↔ Empresa")
-
-    st.subheader("Bloques B y C · Propuesta estructurada para revisión")
-    st.caption("En SECOP II la oferta técnica no debe incluir precios ni valores económicos para no vulnerar la reserva de la oferta económica.")
     sections = offer.get("proposalSections") or []
+    ready_count = sum(1 for s in sections if str(s.get("content") or "").strip())
+    _render_module_header(
+        "Bloques B y C · Propuesta estructurada para revisión",
+        tag=f"{ready_count}/{len(sections)} secciones con respaldo" if sections else "Sin redacción",
+    )
+    st.caption("En SECOP II la oferta técnica no debe incluir precios ni valores económicos para no vulnerar la reserva de la oferta económica.")
     if sections:
         for section in sections:
             with st.container(border=True):
@@ -779,36 +1204,6 @@ def render_proposal_executive_view(offer):
         st.info("Aún no hay secciones narrativas generadas. Pulsa «Consultar y preparar propuesta» o revisa los motivos anteriores.")
 
     render_comparables(offer)
-
-    dl_cols = st.columns(4)
-    dl_cols[0].download_button(
-        "Descargar contenido editable DOCX",
-        render_partial_draft_docx(offer),
-        file_name="propuesta_para_revisar.docx",
-        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        key="offer_download_docx",
-    )
-    dl_cols[1].download_button(
-        "Descargar borrador PDF",
-        render_partial_draft_pdf(offer),
-        file_name="borrador_parcial_interno.pdf",
-        mime="application/pdf",
-        key="offer_download_pdf",
-    )
-    dl_cols[2].download_button(
-        "Descargar evaluación XLSX",
-        render_proposal_packet_xlsx(offer),
-        file_name="evaluacion_interna.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        key="offer_download_xlsx",
-    )
-    dl_cols[3].download_button(
-        "Descargar expediente ZIP",
-        render_internal_draft_zip(offer),
-        file_name="expediente_interno_preparacion.zip",
-        mime="application/zip",
-        key="offer_download_internal_zip",
-    )
 
 
 expires_at = st.session_state.get("review_expires_at")
@@ -1326,7 +1721,7 @@ with chat_tab:
 
 with offer_tab:
     st.header("Propuestas y análisis del proceso")
-    st.caption("Consulta el proceso, revisa el diagnóstico empresarial y las secciones redactadas, simula precios y registra el seguimiento.")
+    st.caption("Consulta el proceso, analiza el margen de tu oferta, revisa los bloques SECOP II, cruza pliegos y arma la entrega.")
 
     with st.container(border=True):
         st.subheader("1. Selecciona o consulta un proceso")
@@ -1355,6 +1750,23 @@ with offer_tab:
                     st.session_state.draft = result
 
     offer = st.session_state.get("draft")
+    st.markdown(
+        '<nav class="secop-subnav" aria-label="Accesos rápidos de propuestas">'
+        '<span class="secop-subnav-label">Ir directo a:</span>'
+        '<a href="#prop-resumen">Resumen y Diagnóstico</a>'
+        '<a href="#prop-simulador">Simulador y Margen</a>'
+        '<a href="#prop-redaccion">Propuesta SECOP II</a>'
+        '<a href="#prop-pliegos">Pliegos PDF</a>'
+        '<a href="#prop-entrega">Entrega y Registro</a>'
+        '</nav>',
+        unsafe_allow_html=True,
+    )
+
+    _render_module_header(
+        "Resumen ejecutivo y diagnóstico empresarial",
+        tag=str(offer.get("processId")) if offer else "Sin proceso activo",
+        anchor_id="prop-resumen",
+    )
     if offer:
         outdated = st.session_state.get("draft_outdated_by_addendum")
         if isinstance(outdated, dict) and outdated.get("processId") == offer.get("processId"):
@@ -1374,112 +1786,133 @@ with offer_tab:
                     st.rerun()
         if offer_id.strip() and offer.get("processId") and offer.get("processId") != offer_id.strip():
             st.info(f"Mostrando la propuesta activa en sesión ({offer.get('processId')}). Pulsa «Consultar y preparar propuesta» si deseas reemplazarla por {offer_id.strip()}.")
-        st.subheader("2. Análisis ejecutivo y borrador de propuesta")
         render_proposal_executive_view(offer)
-        render_registration_panel(offer)
-
-        with st.expander("Reunir archivos y armar paquete de entrega", expanded=False):
-            st.caption("Adjunta la propuesta revisada y los soportes exigidos por el pliego. Máximo 30 archivos, 10 MB por archivo y 40 MB en total.")
-            offer_version = str(offer.get("draftId") or offer.get("processId"))
-            uploaded = st.file_uploader(
-                "Archivos de la oferta",
-                type=["pdf", "docx", "xlsx", "csv"],
-                accept_multiple_files=True,
-                key="offer_files_" + offer_version,
-            )
-            reviewed = st.checkbox(
-                "Revisé los requisitos del proceso, anexos, cifras, formatos y firmas.",
-                key="offer_reviewed_" + offer_version,
-            )
-            files = [(item.name, item.getvalue()) for item in uploaded]
-            checks = submission_checks(offer, files, reviewed)
-            for label, passed, action in checks:
-                if passed:
-                    st.write("✅ " + label)
-                else:
-                    st.write("◻️ " + label + ": " + action)
-            if files:
-                try:
-                    bundle, manifest = build_submission_bundle(offer, files, reviewed)
-                    if manifest["status"] == "declaracion_y_controles_registrados":
-                        st.info("Tu declaración de revisión quedó registrada. Los archivos no se validaron de forma independiente; confirma vigencia y condiciones en SECOP antes de presentar.")
-                    else:
-                        st.warning("El paquete tiene verificaciones pendientes. Completa los puntos indicados antes de presentarlo.")
-                    st.download_button(
-                        "Descargar archivos de la oferta ZIP",
-                        bundle,
-                        file_name="archivos_oferta.zip",
-                        mime="application/zip",
-                        key="offer_download_zip",
-                    )
-                    st.caption("El ZIP incluye los archivos adjuntos y un índice con sus huellas. No envía la oferta a SECOP.")
-                except ValueError as exc:
-                    st.error(str(exc))
     else:
         if offer_id.strip():
             st.info(f"Proceso {offer_id.strip()} listo para preparar. Pulsa «Consultar y preparar propuesta» para generar su expediente completo en formato SECOP II.")
         else:
             st.info("Elige una oportunidad en «Oportunidades», genérala desde «Asistente» o ingresa el ID arriba para ver el análisis y la propuesta.")
 
+    _render_module_header(
+        "Simulador económico y análisis de margen",
+        tag=f"Presupuesto {format_cop(offer.get('budgetCop'))}" if (offer and offer.get("budgetCop")) else "Cálculo determinista",
+        anchor_id="prop-simulador",
+    )
     with st.container(border=True):
         st.subheader("Simulador de costos, margen y escenarios de precio")
         if offer and offer.get("budgetCop") not in (None, ""):
+            active_sync_key = str(offer.get("processId") or offer.get("draftId") or "__active__")
+            if st.session_state.get("sim_synced_process_id") != active_sync_key:
+                _apply_active_project_to_simulator(offer)
             budget_num = _to_number(offer.get("budgetCop"))
             liq_max_num = _to_number((((offer.get("companyAssessment") or {}).get("dimensions") or {}).get("finances") or {}).get("liquidityCopRange", {}).get("max"))
-            st.caption(
-                f"Referencia del proceso activo ({offer.get('processId')}): presupuesto oficial {format_cop(offer.get('budgetCop'))}"
-                + (f" · liquidez máx. declarada {format_cop(liq_max_num)}." if liq_max_num is not None else ".")
-            )
-            if budget_num and budget_num >= 1 and st.button("Usar presupuesto y liquidez del proceso activo", key="sim_use_active_process"):
-                st.session_state["sim_price"] = int(round(budget_num))
-                st.session_state["sim_budget"] = int(round(budget_num))
-                if liq_max_num is not None and liq_max_num >= 0:
-                    st.session_state["sim_cash"] = int(round(liq_max_num))
-                    st.session_state["sim_cash_known"] = True
-                    st.session_state["sim_comp_cash"] = int(round(liq_max_num))
-                    st.session_state["sim_comp_cash_known"] = True
-        st.write("Simulación simplificada de costos y liquidez")
+            ref_col, ref_btn_col = st.columns([2.2, 1.2])
+            with ref_col:
+                st.caption(
+                    f"Referencia del proceso activo ({offer.get('processId')}): presupuesto oficial {format_cop(offer.get('budgetCop'))}"
+                    + (f" · liquidez máx. declarada {format_cop(liq_max_num)}." if liq_max_num is not None else ".")
+                )
+            with ref_btn_col:
+                if budget_num and budget_num >= 1 and st.button(
+                    "Usar presupuesto y liquidez del proceso activo",
+                    key="sim_use_active_process",
+                    use_container_width=True,
+                ):
+                    _apply_active_project_to_simulator(offer)
+            if st.session_state.get("sim_using_baseline_estimate"):
+                baseline_info = estimate_project_cost_baseline(offer.get("budgetCop"))
+                if baseline_info:
+                    st.info(baseline_info["note"])
+
+        st.markdown("**Evaluación de margen para esta propuesta**")
         with st.form("scenario"):
-            direct = st.number_input("Costos directos COP", min_value=0, value=1000000, step=10000)
-            indirect = st.number_input("Costos indirectos COP", min_value=0, value=100000, step=10000)
-            contingency = st.number_input("Contingencia", min_value=0.0, max_value=1.0, value=0.05, step=0.01)
-            price = st.number_input("Precio COP", min_value=1, value=1400000, step=10000, key="sim_price")
-            margin = st.number_input("Margen mínimo", min_value=0.0, max_value=0.99, value=0.1, step=0.01)
-            cash_known = st.checkbox("Conozco la caja disponible", key="sim_cash_known")
-            cash = st.number_input("Caja disponible COP", min_value=0, value=800000, step=10000, key="sim_cash")
-            submitted = st.form_submit_button("Calcular")
+            s_r1 = st.columns(3)
+            with s_r1[0]:
+                direct = st.number_input("Costos directos COP", min_value=0, value=1000000, step=10000, key="sim_direct")
+            with s_r1[1]:
+                indirect = st.number_input("Costos indirectos COP", min_value=0, value=100000, step=10000, key="sim_indirect")
+            with s_r1[2]:
+                contingency = st.number_input("Contingencia", min_value=0.0, max_value=1.0, value=0.05, step=0.01, key="sim_contingency")
+            s_r2 = st.columns(3)
+            with s_r2[0]:
+                price = st.number_input("Precio COP", min_value=1, value=1400000, step=10000, key="sim_price")
+            with s_r2[1]:
+                margin = st.number_input("Margen mínimo", min_value=0.0, max_value=0.99, value=0.1, step=0.01, key="sim_min_margin")
+            with s_r2[2]:
+                cash = st.number_input("Caja disponible COP", min_value=0, value=800000, step=10000, key="sim_cash")
+            s_r3 = st.columns([2.2, 1])
+            with s_r3[0]:
+                cash_known = st.checkbox("Conozco la caja disponible", key="sim_cash_known")
+            with s_r3[1]:
+                submitted = st.form_submit_button("Calcular", type="primary", use_container_width=True)
         if submitted:
+            st.session_state["sim_using_baseline_estimate"] = False
             result = call("POST", "/escenario", json={
                 "direct": str(direct), "indirect": str(indirect), "contingencyRate": str(contingency),
                 "price": str(price), "minMargin": str(margin), "cash": str(cash) if cash_known else None,
             })
             if result:
-                st.json(result)
-                st.download_button(
-                    "Descargar escenario interno XLSX",
-                    render_internal_scenario_xlsx(result),
-                    file_name="escenario_interno.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                )
+                st.session_state["last_scenario_result"] = result
+                st.session_state["last_scenario_inputs"] = {
+                    "minMargin": margin,
+                    "direct": direct,
+                    "indirect": indirect,
+                }
+        saved_scenario = st.session_state.get("last_scenario_result")
+        if saved_scenario:
+            saved_inputs = st.session_state.get("last_scenario_inputs") or {}
+            render_proposal_margin_charts(
+                saved_scenario,
+                min_margin=saved_inputs.get("minMargin", margin),
+                direct=saved_inputs.get("direct", direct),
+                indirect=saved_inputs.get("indirect", indirect),
+                offer=offer,
+            )
 
+        st.divider()
         st.subheader("Comparar precios")
         st.caption("La competitividad por precio es un supuesto que debe estar respaldado por las reglas del proceso.")
         with st.form("scenarios"):
-            comparison_direct = st.number_input("Costos directos para comparación COP", min_value=0, value=1000000, step=10000)
-            comparison_indirect = st.number_input("Costos indirectos para comparación COP", min_value=0, value=100000, step=10000)
-            comparison_contingency = st.number_input("Contingencia para comparación", min_value=0.0, max_value=1.0, value=0.05, step=0.01,
-                                                     help="Proporción aplicada al costo directo e indirecto.")
-            comparison_budget = st.number_input("Presupuesto máximo COP", min_value=1, value=1600000, step=10000, key="sim_budget")
-            comparison_margin = st.number_input("Margen mínimo requerido", min_value=0.0, max_value=0.99, value=0.10, step=0.01)
-            comparison_cash_known = st.checkbox("Conozco la caja para comparar", key="sim_comp_cash_known")
-            comparison_cash = st.number_input("Caja para comparación COP", min_value=0, value=2000000, step=10000, key="sim_comp_cash")
-            comparison_strategy = st.selectbox("Estrategia", ["equilibrado", "rentabilidad", "competitividad"])
-            price_criterion = st.checkbox("El proceso permite comparar competitividad por precio",
-                                          help="Activa un ranking indicativo solo si también indicas el riesgo.")
-            risk_known = st.checkbox("Tengo una valoración de riesgo", help="Sin una valoración de riesgo no se calcula ranking.")
-            risk = st.number_input("Riesgo asumido entre 0 y 1", min_value=0.0, max_value=1.0, value=0.5, step=0.1)
-            comparison_count = st.slider("Cantidad de precios a comparar", min_value=5, max_value=50, value=20, step=5)
-            compare = st.form_submit_button("Comparar escenarios")
+            c_r1 = st.columns(3)
+            with c_r1[0]:
+                comparison_direct = st.number_input("Costos directos para comparación COP", min_value=0, value=1000000, step=10000, key="sim_comp_direct")
+            with c_r1[1]:
+                comparison_indirect = st.number_input("Costos indirectos para comparación COP", min_value=0, value=100000, step=10000, key="sim_comp_indirect")
+            with c_r1[2]:
+                comparison_contingency = st.number_input(
+                    "Contingencia para comparación",
+                    min_value=0.0,
+                    max_value=1.0,
+                    value=0.05,
+                    step=0.01,
+                    help="Proporción aplicada al costo directo e indirecto.",
+                    key="sim_comp_contingency",
+                )
+            c_r2 = st.columns(3)
+            with c_r2[0]:
+                comparison_budget = st.number_input("Presupuesto máximo COP", min_value=1, value=1600000, step=10000, key="sim_budget")
+            with c_r2[1]:
+                comparison_margin = st.number_input("Margen mínimo requerido", min_value=0.0, max_value=0.99, value=0.10, step=0.01)
+            with c_r2[2]:
+                comparison_cash = st.number_input("Caja para comparación COP", min_value=0, value=2000000, step=10000, key="sim_comp_cash")
+            c_r3 = st.columns(3)
+            with c_r3[0]:
+                comparison_strategy = st.selectbox("Estrategia", ["equilibrado", "rentabilidad", "competitividad"])
+            with c_r3[1]:
+                risk = st.number_input("Riesgo asumido entre 0 y 1", min_value=0.0, max_value=1.0, value=0.5, step=0.1)
+            with c_r3[2]:
+                comparison_count = st.slider("Cantidad de precios a comparar", min_value=5, max_value=50, value=20, step=5)
+            c_r4 = st.columns(3)
+            with c_r4[0]:
+                comparison_cash_known = st.checkbox("Conozco la caja para comparar", key="sim_comp_cash_known")
+            with c_r4[1]:
+                price_criterion = st.checkbox(
+                    "El proceso permite comparar competitividad por precio",
+                    help="Activa un ranking indicativo solo si también indicas el riesgo.",
+                )
+            with c_r4[2]:
+                risk_known = st.checkbox("Tengo una valoración de riesgo", help="Sin una valoración de riesgo no se calcula ranking.")
+            compare = st.form_submit_button("Comparar escenarios", use_container_width=True)
         if compare:
             data = call("POST", "/escenarios-orquestados", json={
                 "direct": str(comparison_direct), "indirect": str(comparison_indirect),
@@ -1489,71 +1922,57 @@ with offer_tab:
                 "priceCompetitiveness": price_criterion, "count": comparison_count,
             })
             if data:
-                if data.get("reason"):
-                    st.warning(data["reason"])
-                scenarios = data.get("scenarios", [])
-                if scenarios:
-                    st.subheader("Resultados de la comparación")
-                    if data.get("ranked"):
-                        best = scenarios[0]
-                        st.success("Mejor posición según los pesos de esta estrategia. No representa una probabilidad de adjudicación.")
-                        metrics = st.columns(4)
-                        metrics[0].metric("Precio", f"COP {float(best['priceCop']):,.0f}")
-                        metrics[1].metric("Utilidad", f"COP {float(best['profitCop']):,.0f}")
-                        metrics[2].metric("Margen", f"{float(best['margin']):.1%}")
-                        metrics[3].metric("Liquidez", "Suficiente" if best["financialFeasible"] else "Insuficiente")
-                    else:
-                        st.info("Se muestran escenarios factibles y no factibles; falta evidencia para ordenarlos por competitividad.")
-                    st.dataframe(scenarios, hide_index=True, use_container_width=True)
-                with st.expander("Cómo se calculan y límites"):
-                    st.caption("La estrategia pondera margen, posición del precio dentro del rango y riesgo informado. No incorpora pliegos, costos no declarados ni probabilidad de ganar.")
-                    for assumption in data.get("assumptions", []):
-                        st.write("• " + assumption)
+                st.session_state["last_scenarios_comparison"] = {
+                    "data": data,
+                    "minMargin": comparison_margin,
+                }
+        saved_comp = st.session_state.get("last_scenarios_comparison")
+        if isinstance(saved_comp, dict) and isinstance(saved_comp.get("data"), dict):
+            render_scenarios_comparison_charts(
+                saved_comp["data"],
+                min_margin=saved_comp.get("minMargin", comparison_margin),
+            )
 
+    _render_module_header(
+        "Estructura SECOP II y redacción técnica",
+        tag="Formato 1 · Bloques A/B/C" if offer else "Esperando proceso",
+        anchor_id="prop-redaccion",
+    )
+    if offer:
+        render_proposal_secop_sections(offer)
+    else:
+        st.info("Consulta o genera una propuesta arriba para revisar el mapa SECOP II, Formato 1 y los bloques técnicos.")
+
+    _render_module_header(
+        "Pliegos y adendas oficiales (PDF)",
+        tag="Cruce automático + Adendas",
+        anchor_id="prop-pliegos",
+    )
     with st.container(border=True):
-        st.subheader("Pliegos y adendas oficiales (PDF)")
-        st.write("Extraer texto de un PDF para revisión y vincular pliegos al proceso")
-        uploaded = st.file_uploader("Documento PDF", type=["pdf"], help="Máximo 10 MB y 100 páginas")
-        if uploaded:
-            content = uploaded.getvalue()
-            if len(content) > 10 * 1024 * 1024:
-                st.error("El PDF supera 10 MB")
-                result = None
-            else:
-                document_hash = sha256(content).hexdigest()
-                if st.session_state.get("document_hash") != document_hash:
-                    st.session_state.pop("document_result", None)
-                    result = call("POST", "/documentos-orquestado", json={"contentBase64": base64.b64encode(content).decode("ascii")})
-                    if result:
-                        st.session_state.document_result = result
-                        st.session_state.document_hash = document_hash
-                result = st.session_state.get("document_result")
-            if result:
-                extraction = result["extraction"]
-                st.caption("SHA-256: " + extraction["sha256"])
-                if extraction["warning"]:
-                    st.warning(extraction["warning"])
-                for page in extraction["pages"]:
-                    with st.expander(f"Página {page['page']}"):
-                        st.text(page["text"] or "Sin texto extraíble")
-                if st.button("Buscar posibles requisitos"):
-                    candidates = result["requirements"]
-                    st.warning(candidates["warning"])
-                    if candidates["candidates"]:
-                        st.dataframe(candidates["candidates"], hide_index=True, use_container_width=True)
-                    else:
-                        st.info("No se encontraron coincidencias con las reglas disponibles.")
-                if isinstance(result.get("complianceMatrix"), dict):
-                    render_compliance_matrix(result["complianceMatrix"], title="Cruce automático Pliego PDF ↔ Empresa")
-                st.download_button(
-                    "Descargar informe PDF",
-                    render_extraction_report(extraction),
-                    file_name="informe_extraccion.pdf",
-                    mime="application/pdf",
-                )
+        st.write("Extrae requisitos de un PDF oficial, crúzalos contra el perfil de la empresa y registra versiones de adendas.")
+        pdf_left, pdf_right = st.columns([1.15, 1.35])
+        with pdf_left:
+            uploaded = st.file_uploader("Documento PDF", type=["pdf"], help="Máximo 10 MB y 100 páginas")
+            result = None
+            content = None
+            if uploaded:
+                content = uploaded.getvalue()
+                if len(content) > 10 * 1024 * 1024:
+                    st.error("El PDF supera 10 MB")
+                    result = None
+                else:
+                    document_hash = sha256(content).hexdigest()
+                    if st.session_state.get("document_hash") != document_hash:
+                        st.session_state.pop("document_result", None)
+                        result = call("POST", "/documentos-orquestado", json={"contentBase64": base64.b64encode(content).decode("ascii")})
+                        if result:
+                            st.session_state.document_result = result
+                            st.session_state.document_hash = document_hash
+                    result = st.session_state.get("document_result")
+            if result and content is not None:
                 doc_placeholder = str(offer.get("processId")) if offer and offer.get("processId") else "CO1.REQ.11438852"
                 process_id = st.text_input("ID del proceso importado", placeholder="Ej: " + doc_placeholder, key="document_process_id")
-                if st.button("Registrar documento o adenda"):
+                if st.button("Registrar documento o adenda", use_container_width=True):
                     if not process_id.strip():
                         st.error("Indica el ID del proceso importado")
                     else:
@@ -1573,11 +1992,93 @@ with offer_tab:
                                 st.success(f"Documento registrado con versión {version['version']}. Los borradores anteriores requieren revisión.")
                             else:
                                 st.info(f"El documento ya estaba registrado con versión {version['version']}.")
-        elif isinstance((st.session_state.get("document_result") or {}).get("complianceMatrix"), dict):
-            render_compliance_matrix(
-                st.session_state["document_result"]["complianceMatrix"],
-                title="Último cruce Pliego PDF ↔ Empresa",
-            )
+        with pdf_right:
+            if result:
+                extraction = result["extraction"]
+                st.caption("SHA-256: " + extraction["sha256"])
+                if extraction["warning"]:
+                    st.warning(extraction["warning"])
+                for page in extraction["pages"]:
+                    with st.expander(f"Página {page['page']}"):
+                        st.text(page["text"] or "Sin texto extraíble")
+                btn_req_col, btn_pdf_col = st.columns(2)
+                with btn_req_col:
+                    search_reqs = st.button("Buscar posibles requisitos", use_container_width=True)
+                with btn_pdf_col:
+                    st.download_button(
+                        "Descargar informe PDF",
+                        render_extraction_report(extraction),
+                        file_name="informe_extraccion.pdf",
+                        mime="application/pdf",
+                        use_container_width=True,
+                    )
+                if search_reqs:
+                    candidates = result["requirements"]
+                    st.warning(candidates["warning"])
+                    if candidates["candidates"]:
+                        st.dataframe(candidates["candidates"], hide_index=True, use_container_width=True)
+                    else:
+                        st.info("No se encontraron coincidencias con las reglas disponibles.")
+                if isinstance(result.get("complianceMatrix"), dict):
+                    render_compliance_matrix(result["complianceMatrix"], title="Cruce automático Pliego PDF ↔ Empresa")
+            elif isinstance((st.session_state.get("document_result") or {}).get("complianceMatrix"), dict):
+                render_compliance_matrix(
+                    st.session_state["document_result"]["complianceMatrix"],
+                    title="Último cruce Pliego PDF ↔ Empresa",
+                )
+            else:
+                st.info("Sube el PDF oficial del pliego o adenda a la izquierda para extraer requisitos y cruzarlos contra la empresa.")
+
+    _render_module_header(
+        "Paquete de entrega y registro con control humano",
+        tag="Requiere aprobación explícita",
+        anchor_id="prop-entrega",
+    )
+    if offer:
+        deliv_col, reg_col = st.columns(2)
+        with deliv_col:
+            with st.expander("Reunir archivos y armar paquete de entrega", expanded=True):
+                st.caption("Adjunta la propuesta revisada y los soportes exigidos por el pliego. Máximo 30 archivos, 10 MB por archivo y 40 MB en total.")
+                offer_version = str(offer.get("draftId") or offer.get("processId"))
+                uploaded_offer = st.file_uploader(
+                    "Archivos de la oferta",
+                    type=["pdf", "docx", "xlsx", "csv"],
+                    accept_multiple_files=True,
+                    key="offer_files_" + offer_version,
+                )
+                reviewed = st.checkbox(
+                    "Revisé los requisitos del proceso, anexos, cifras, formatos y firmas.",
+                    key="offer_reviewed_" + offer_version,
+                )
+                files = [(item.name, item.getvalue()) for item in uploaded_offer]
+                checks = submission_checks(offer, files, reviewed)
+                for label, passed, action in checks:
+                    if passed:
+                        st.write("✅ " + label)
+                    else:
+                        st.write("◻️ " + label + ": " + action)
+                if files:
+                    try:
+                        bundle, manifest = build_submission_bundle(offer, files, reviewed)
+                        if manifest["status"] == "declaracion_y_controles_registrados":
+                            st.info("Tu declaración de revisión quedó registrada. Los archivos no se validaron de forma independiente; confirma vigencia y condiciones en SECOP antes de presentar.")
+                        else:
+                            st.warning("El paquete tiene verificaciones pendientes. Completa los puntos indicados antes de presentarlo.")
+                        st.download_button(
+                            "Descargar archivos de la oferta ZIP",
+                            bundle,
+                            file_name="archivos_oferta.zip",
+                            mime="application/zip",
+                            key="offer_download_zip",
+                        )
+                        st.caption("El ZIP incluye los archivos adjuntos y un índice con sus huellas. No envía la oferta a SECOP.")
+                    except ValueError as exc:
+                        st.error(str(exc))
+        with reg_col:
+            with st.container(border=True):
+                render_registration_panel(offer)
+    else:
+        st.info("Cuando prepares una propuesta activa se habilitarán el armador del paquete ZIP y el registro con aprobador local.")
 
 
 with company_tab:

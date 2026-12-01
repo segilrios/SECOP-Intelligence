@@ -19,3 +19,11 @@ La llamada n8n `/v1/sincronizar-empresa-orquestado` respondió 200 y PostgreSQL 
 ## Acceso del agente — 2026-11-30
 
 Tras esa prueba inicial, el agente se conectó a un resumen limitado del CSV sintético identificado por su hash. Una consulta real mediante n8n devolvió 969 recursos disponibles, con un máximo de cinco ejemplos en el resultado de la herramienta. La versión completa del CSV permanece fuera de la respuesta de la herramienta. Si cambia el archivo, debe actualizarse el hash autorizado antes de que el agente lo consulte.
+
+## Cierre verificado — 2026-12-01
+
+- `GET http://n8n:5678/webhook/v1/empresa` sin token → HTTP `401`.
+- `GET http://n8n:5678/webhook/v1/empresa` con `X-Internal-Token` → HTTP `200`, `synthetic: true`, `sha256: bca78bc85c91...`, `969` ítems de inventario y `cashBalanceCop: null` (al ser libro sintético sin saldo inicial de caja deducido).
+- PostgreSQL `secop`: `1` snapshot válido (`company_snapshot`), `969` filas vigentes en `secop.inventory_item` y `2545` registros vigentes en `secop.company_record`.
+- Integridad de originales: SHA-256 sin cambios antes y después (`data/empresa/empresa.csv` `bca78bc85c91...`, `BD_Contratista_SECOP_Masiva.xlsx` `47061beaa85a...`).
+- Resultado: **Cumplido** en modo sintético verificado live; cuando el equipo aporte un CSV empresarial real se repetirá la validación con columnas reales.
